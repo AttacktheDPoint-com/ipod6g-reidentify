@@ -20,10 +20,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import syscfg6g  # noqa: E402
 import add_rockbox  # noqa: E402
+import assets  # noqa: E402
 
 PROJ = HERE.parent
 TOOL_BL = add_rockbox.BOOTLOADERS["syscfgtool"]
-IPSW = PROJ / "iPod_35.2.0.2.ipsw"
+IPSW = assets.path("ipsw")
 PATCHED_FWID = syscfg6g.PRESET_FWID_WORD  # appears in the iPod's USB serial once patched
 LOG = PROJ / "logs" / f"guide-{datetime.datetime.now():%Y%m%d-%H%M%S}.log"
 WIDTH = 72
@@ -73,27 +74,79 @@ def ask_yes(prompt: str) -> bool:
 
 def usb_identity() -> str:
     """Apple iPod USB instance ids (normal mode). The serial part contains the FwId."""
-    return add_rockbox.ps("Get-PnpDevice -PresentOnly | ? InstanceId -match 'VID_05AC&PID_12[0-9A-F]{2}\\\\' "
+    # PID_120x-126x = iPods (not iPhone / iPod touch, 129x)
+    return add_rockbox.ps("Get-PnpDevice -PresentOnly | ? InstanceId -match 'VID_05AC&PID_12[0-6][0-9A-F]\\\\' "
                           "| % { $_.InstanceId }")
 
 
-def is_patched_usb() -> bool:
-    return PATCHED_FWID in usb_identity().upper()
+def classify_usb(ids: str) -> str:
+    """What the iPod's USB identity says about it.
+
+    apple-patched  : Apple firmware, serial 000A2700 + the preset FwId word (identity already changed)
+    apple-original : Apple firmware, serial 000A2700 + any other word (original identity)
+    rockbox        : Rockbox running with its USB drive offered (serial like 1ABCDEF01)
+    rockbox-nodrive: Rockbox running without the drive (serial starts with 3; seen with no storage interface)
+    no-serial      : the device sent no serial; Windows made one up (contains '&'). Seen on the first boot
+                     after an iTunes restore, so it says nothing about the identity.
+    none           : no iPod on USB
+    """
+    serials = [i.rsplit("\\", 1)[-1].upper() for i in ids.split() if i.strip()]
+    if not serials:
+        return "none"
+    for s in serials:
+        if s.startswith("000A2700") and len(s) == 16:
+            return "apple-patched" if s[8:] == PATCHED_FWID else "apple-original"
+    if any("&" in s for s in serials):
+        return "no-serial"
+    return "rockbox-nodrive" if all(s.startswith("3") for s in serials) else "rockbox"
 
 
-def wait_drive(what: str, timeout=600) -> Path:
+def usb_state() -> str:
+    return classify_usb(usb_identity())
+
+
+def chime():
+    """PC sound for 'this step finished', so the user hears it even if the iPod's own beeps are quiet."""
+    try:
+        import winsound
+        for f, ms in ((660, 150), (880, 150), (1320, 300)):
+            winsound.Beep(f, ms)
+    except Exception:  # no sound device: the DONE box is still printed
+        print("\a", end="")
+
+
+NODRIVE_HINT = ("Rockbox is running but connected as a USB keypad (HID), not as a drive. On the iPod: "
+                "Settings > General Settings > System > USB HID > No, then unplug the USB cable and plug it "
+                "back in. (The tool turns HID off in Rockbox's config.cfg, so this should only happen on a "
+                "Rockbox it didn't install.)")
+
+
+def wait_drive(what: str, timeout=600, ready=None) -> Path:
+    """Wait for exactly one iPod drive; with ready(drive), also wait until that returns True."""
     say(f"Waiting for the iPod drive to appear ({what})...")
     t0 = time.time()
+    nodrive_since, hinted = None, False
     while time.time() - t0 < timeout:
         drive, letters = add_rockbox.find_ipod_volume()
         if drive:
             time.sleep(2)  # let Windows finish mounting
-            say(f"iPod drive: {drive}")
-            return drive
-        if len(letters) > 1:
+            if ready is None or ready(drive):
+                say(f"iPod drive: {drive}")
+                return drive
+        elif len(letters) > 1:
             sys.exit(f"more than one iPod volume mounted ({letters}); connect only one iPod")
+        else:
+            if usb_state() == "rockbox-nodrive":
+                nodrive_since = nodrive_since or time.time()
+                if not hinted and time.time() - nodrive_since > 20:
+                    say(NODRIVE_HINT)
+                    chime()
+                    hinted = True
+            else:
+                nodrive_since = None
         time.sleep(2)
-    sys.exit("timed out waiting for the iPod drive")
+    sys.exit(f"timed out after {timeout // 60} min waiting for the iPod drive ({what}). "
+             "Re-run the tool; it picks up where it stopped.")
 
 
 def install_bootloader(path: Path, why: str):
@@ -104,7 +157,8 @@ def install_bootloader(path: Path, why: str):
          "Keep it plugged in to USB.",
          "Close iTunes AND iTunesHelper (Task Manager) if they are running.",
          "Hold SELECT + MENU about 12 seconds until the screen stays black (DFU)."],
-        "a double beep = installed (then it reboots). A single low tone = failed, nothing changed.")
+        "a double beep = installed (then it reboots by itself). A single low tone = failed, nothing changed. "
+        "The beeps are short and quiet; the tool also checks the result itself.")
     running = add_rockbox.itunes_running()
     if running:
         say(f"WARNING: still running: {', '.join(running)}. Close them now.")
@@ -119,8 +173,18 @@ def install_bootloader(path: Path, why: str):
     say(f"Bootloader sent ({path.name}).")
 
 
-USB_NOTE = ("After the beeps the iPod carries straight on and boots Rockbox. Rockbox then shows "
-            "up as a drive on the PC by itself; no unplugging needed.")
+USB_NOTE = ("The iPod shows the result on its screen for a few seconds (with beeps), then boots Rockbox, "
+            "which shows up as a drive on the PC by itself. This window waits for that and chimes when "
+            "the step is done; you don't need to press anything.")
+
+TOOL_OK, TOOL_REFUSED, TOOL_FAILED = ("three rising beeps + 'OK' on screen = done",
+                                      "one long low tone = refused, nothing written",
+                                      "three long low tones = write failed (read the screen)")
+
+
+def done_box(title: str, what: str):
+    chime()
+    box(f"DONE: {title}", what)
 
 
 # ---------------------------------------------------------------- stages
@@ -139,10 +203,11 @@ def stage_prepare(drive: Path):
     say("Dump requested.")
     install_bootloader(TOOL_BL, "syscfgtool")
     box("STAGE 2 of 6: iPod reads its identity",
-        "After the install beep the iPod reboots, reads NOR and saves it to the disk.\n" + USB_NOTE,
-        ["Wait for the second double beep (dump saved).",
-         "Wait for Rockbox to start; it appears as a drive."],
-        "two double beeps in total.")
+        "After the install the iPod reboots, reads NOR and saves it to the disk.\n" + USB_NOTE,
+        ["Nothing: just wait (about a minute)."],
+        f"{TOOL_OK}.")
+    wait_drive("identity read", ready=lambda dr: (dr / "syscfgtool" / "nor.bin").exists())
+    done_box("identity read", "The iPod's NOR (with its SysCFG) is on its disk. Continuing.")
 
 
 def stage_stage(drive: Path):
@@ -161,26 +226,59 @@ def stage_stage(drive: Path):
         ["Safely eject the iPod in Windows.",
          "Keep it on USB power (it refuses to flash without external power).",
          "Reboot it: hold SELECT + MENU until the Apple logo / screen goes off, then let go.",
-         "Wait for the double beep after the reboot.",
-         "Wait for Rockbox to start; it appears as a drive."],
-        "double beep = written and verified. One low tone = refused (nothing written; the log says why). "
-        "Three low tones = write failed; see flash.log.")
+         "Then just wait: this window chimes when the result is back on the PC."],
+        f"{TOOL_OK} (written and verified). {TOOL_REFUSED} (flash.log says why). {TOOL_FAILED}.")
+    wait_flash_result()
+
+
+def wait_flash_result():
+    wait_drive("flash result", timeout=1200,
+               ready=lambda dr: (dr / "syscfgtool" / "flash.done").exists()
+               and (dr / "syscfgtool" / "nor-after.bin").exists())
+    done_box("flash finished", "The bootloader's result is back on the PC. Checking it now.")
 
 
 def stage_verify(drive: Path) -> bool:
     box("STAGE 5 of 6: Check the result",
         "Reading the bootloader's log and its fresh NOR read-back.")
     ok = syscfg6g.verify(drive)
-    if not ok:
-        box("NOT VERIFIED", "The flash did not complete. NOR backups are in originals/. "
-            "Read the flash.log lines above. If it says REFUSE power: charge or plug in, then re-run this "
-            "tool (it re-stages). Do not continue to the iTunes restore.")
-    return ok
+    if ok:
+        return True
+    if refused_unchanged(drive / "syscfgtool"):
+        box("REFUSED: nothing was written",
+            "The bootloader refused the flash and NOR is unchanged (flash.log above says why; 'REFUSE power' "
+            "means: plug into USB/charger and let the battery charge a while). Your NOR backup is in originals/.")
+        if ask_yes("Fix the cause, then move this attempt's files aside and stage the flash again?"):
+            retire_attempt(drive / "syscfgtool")
+            return True  # main loop re-detects: stage
+        return False
+    box("NOT VERIFIED", "The flash did not complete normally. NOR backups are in originals/. "
+        "Read the flash.log lines above and keep this window's log. Do not continue to the iTunes restore.")
+    return False
+
+
+def refused_unchanged(d: Path) -> bool:
+    """Last flash attempt was a REFUSE and the NOR read-back equals the pre-flash dump."""
+    log_p, nor, after = d / "flash.log", d / "nor.bin", d / "nor-after.bin"
+    if not (log_p.exists() and nor.exists() and after.exists()):
+        return False
+    results = [l.split(" ", 1)[0] for l in log_p.read_text(errors="replace").splitlines()
+               if l.split(" ", 1)[0] in ("WRITTEN", "NOOP", "REFUSE", "FAILED", "DRYRUN")]
+    return bool(results) and results[-1] == "REFUSE" and nor.read_bytes() == after.read_bytes()
+
+
+def retire_attempt(d: Path):
+    """Rename a refused attempt's result files (never delete), so detect() goes back to 'stage'."""
+    stamp = f"{datetime.datetime.now():%Y%m%d-%H%M%S}"
+    for name in ("flash.done", "nor-after.bin", "flash.log"):
+        p = d / name
+        if p.exists():
+            p.rename(d / f"{name}.refused-{stamp}")
+    say(f"Previous attempt's files renamed *.refused-{stamp}")
 
 
 def stage_itunes():
-    if not IPSW.exists():
-        say(f"WARNING: {IPSW.name} not found in the project folder.")
+    assets.ensure("ipsw")
     box("STAGE 6 of 6: iTunes restore to 2.0.2",
         "The iPod now has its new identity, but still runs its old firmware. iTunes installs 2.0.2. "
         "Do it in exactly this order, or iTunes says 'firmware file not compatible'.",
@@ -196,38 +294,57 @@ def stage_itunes():
 
 
 def stage_finish(drive: Path, serial_hint: str, bootloader: str):
-    box("FINAL: Re-add Rockbox and the original identity file",
-        "Copies Rockbox and a folder 'ORIGINAL SYSCFG - DO NOT DELETE' (this iPod's original identity "
-        "plus a README: do not update to 2.0.4, do not lose this file). Then installs the "
-        f"{bootloader} Rockbox bootloader over DFU.")
+    box("FINAL: Install official Rockbox 4.0 and the original identity file",
+        "Copies official Rockbox 4.0 and a folder 'ORIGINAL SYSCFG - DO NOT DELETE' (this iPod's original "
+        "identity plus a README: do not update to 2.0.4, do not lose this file). Then installs the "
+        f"{bootloader} Rockbox bootloader over DFU, so Rockbox 4.0 starts by default.")
     serial = serial_hint or input("This iPod's serial (Settings > About, or the back case): ").strip().upper()
     add_rockbox.write_original(drive, serial)
+    leftover = drive / "syscfgtool"
+    if leftover.exists():  # from an earlier run; the restore normally wipes it
+        old = drive / f"syscfgtool.old-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+        leftover.rename(old)
+        say(f"Moved a leftover {leftover.name} folder aside -> {old.name}")
     add_rockbox.ensure_rockbox(drive)
     install_bootloader(add_rockbox.BOOTLOADERS[bootloader], f"{bootloader}, final")
-    if not ask_yes("Did you hear the double beep, and does it boot into Rockbox?"):
+    box("Check it booted",
+        "After the beeps the iPod reboots by itself into Rockbox 4.0 (the Rockbox logo, then its main menu).")
+    if not ask_yes("Is the iPod showing Rockbox?"):
         sys.exit("Not marked done. Re-run this tool to retry the bootloader install.")
     box("Mark complete", "", ["Plug the iPod back in so its drive appears (Rockbox USB)."])
     drive = wait_drive("to record completion")
     syscfg6g.write_new(drive / add_rockbox.ORIG_DIR / DONE_MARK,
                        f"bootloader {bootloader} installed {datetime.datetime.now():%Y-%m-%d %H:%M}\n".encode())
+    chime()
     box("DONE",
-        "This iPod now runs 2.0.2 with a 7th-gen identity, Rockbox dual-boot, and its original "
-        "SysCFG on the disk.\nHold MENU at power-on for the Apple firmware; anything else boots Rockbox.",
+        "This iPod now has a 7th-gen identity, Apple firmware 2.0.2, official Rockbox 4.0 (starts by "
+        "default) and its original SysCFG on the disk.\nHold MENU at power-on for the Apple firmware.",
         ["Do NOT update it to 2.0.4 in iTunes.",
          "Keep originals/ on this PC; it is the only off-device copy of the original identity."])
 
 
 # ---------------------------------------------------------------- driver
 
-def detect(drive: Path):
+def detect(drive: Path, usb=None):
+    """usb: a classify_usb() result; read from the device (re-polled briefly if unclear) when None."""
     d = drive / "syscfgtool"
     if (drive / add_rockbox.ORIG_DIR / DONE_MARK).exists():
         return "done"
-    if not d.exists():
-        ids = usb_identity()
-        if not ids:
-            return "ask_identity"
-        return "finish" if PATCHED_FWID in ids.upper() else "prepare"
+    progress = d.exists() and any((d / f).exists() for f in ("nor.bin", "flash.req", "flash.done"))
+    if not progress:
+        if usb is None:
+            usb = usb_state()
+            for _ in range(10):  # the first boot after a restore can enumerate without a serial for a while
+                if usb not in ("no-serial", "none"):
+                    break
+                time.sleep(2)
+                usb = usb_state()
+        if usb == "apple-patched":
+            return "finish"  # identity changed and Apple firmware running: restored (any syscfgtool/ is a leftover)
+        if usb == "apple-original" and not d.exists():
+            return "prepare"
+        if not d.exists():
+            return "ask_identity"  # never guess "fresh iPod" from an unreadable identity
     if (d / "flash.req").exists():
         return "await_flash"
     if (d / "flash.done").exists() and (d / "nor-after.bin").exists():
@@ -236,6 +353,13 @@ def detect(drive: Path):
             return "itunes"
         return "verify"
     if (d / "nor.bin").exists():
+        try:
+            original = syscfg6g.is_original(syscfg6g.load(d / "nor.bin"))
+        except (ValueError, OSError):
+            original = True  # let stage_stage report the problem
+        if not original:  # NOR already holds the new identity (e.g. a later dump): don't re-patch
+            usb = usb or usb_state()
+            return "finish" if usb == "apple-patched" else "ask_identity"
         return "stage"
     return "await_dump"
 
@@ -246,10 +370,12 @@ def main():
                     help="Rockbox bootloader to leave installed at the end (default: official)")
     ap.add_argument("--serial", help="this iPod's serial, used at the final step (asked if omitted)")
     a = ap.parse_args()
-    for f in (add_rockbox.MKS5L, TOOL_BL, add_rockbox.ZIP, add_rockbox.BOOTLOADERS[a.bootloader]):
+    for f in (add_rockbox.MKS5L, TOOL_BL, add_rockbox.BOOTLOADERS[a.bootloader]):
         if not f.exists():
             sys.exit(f"missing {f}")
     say(f"iPod 6G guide. Log: {LOG}")
+    assets.ensure("rockbox")                 # official Rockbox 4.0: needed from stage 1
+    assets.ensure("ipsw", required=False)    # firmware 2.0.2: offered now, asked again at stage 6
     box("START",
         "Connect ONE iPod by USB. It should show up as a drive (Rockbox running, or iTunes disk mode).",
         ["Plug the iPod in and wait for its drive to appear."])
@@ -271,13 +397,17 @@ def main():
                 say("dump.req was missing; recreated.")
             if ask_yes("Reinstall the syscfgtool bootloader now?"):
                 install_bootloader(TOOL_BL, "syscfgtool")
+            wait_drive("identity read", ready=lambda dr: (dr / "syscfgtool" / "nor.bin").exists())
+            done_box("identity read", "The iPod's NOR (with its SysCFG) is on its disk. Continuing.")
         elif state == "stage":
             stage_stage(drive)
         elif state == "await_flash":
             box("Waiting for the flash",
                 "A flash request is staged but has not run yet.",
-                ["Safely eject, keep on USB power, reboot (hold SELECT+MENU), wait for the double beep,",
-                 "then wait for Rockbox to start; it appears as a drive."])
+                ["Safely eject, keep on USB power, reboot (hold SELECT+MENU until the screen goes off).",
+                 "Then just wait: this window chimes when the result is back on the PC."],
+                f"{TOOL_OK}. {TOOL_REFUSED}. {TOOL_FAILED}.")
+            wait_flash_result()
         elif state == "verify":
             if not stage_verify(drive):
                 return
@@ -289,8 +419,9 @@ def main():
             return
         elif state == "ask_identity":
             box("Which state is this iPod in?",
-                "The tool could not read the iPod's USB identity, so it cannot tell a fresh iPod from "
-                "one that has already been changed and restored.")
+                "The iPod's USB identity doesn't say whether it has been changed (normal for its first "
+                "start after an iTunes restore, or while Rockbox is running), so the tool asks instead "
+                "of guessing.")
             if ask_yes("Has this iPod ALREADY been changed and restored to 2.0.2?"):
                 stage_finish(drive, a.serial, a.bootloader)
                 return
@@ -301,7 +432,6 @@ def main():
         elif state == "done":
             box("Already done", "This iPod already has Rockbox and its original SysCFG folder.")
             return
-        ask_enter("\nWhen the iPod is back as a drive, press Enter to continue... ")
 
 
 if __name__ == "__main__":

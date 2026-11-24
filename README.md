@@ -18,8 +18,10 @@ Tested end to end on one 6G (80GB board with a 500GB flash mod): re-identified, 
 |---|---|---|
 | Python 3 | python.org | on PATH |
 | iTunes **12.10.11.2** (provides the DFU driver) | [Apple: iTunes64Setup.exe](https://secure-appldnld.apple.com/itunes12/001-80053-20210422-E8A3B28C-A3B2-11EB-BE07-CE1B67FC6302/iTunes64Setup.exe) | install it |
-| Firmware `iPod_35.2.0.2.ipsw` | [Apple](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-6797.20090909.3uTfE/iPod_35.2.0.2.ipsw) | this folder |
-| Olsro's Rockbox build `ipodclassic6g-rockbox-full-with-flashtools.zip` | [Olsro's guide repo](https://github.com/Olsro/reddit-ipod-guides/raw/main/guides/ipod6g-flash-more-recent-firmwares/ipodclassic6g-rockbox-full-with-flashtools.zip) | this folder |
+| Firmware `iPod_35.2.0.2.ipsw` | [Apple](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-6797.20090909.3uTfE/iPod_35.2.0.2.ipsw) | this folder (the guide offers to download it) |
+| Official Rockbox 4.0 `rockbox-ipod6g-4.0.zip` | [rockbox.org](https://download.rockbox.org/release/4.0/rockbox-ipod6g-4.0.zip) | this folder (the guide offers to download it) |
+
+The guide checks both against pinned SHA-256 hashes and offers to download whichever is missing (`python toolsssets.py` does just that step).
 
 Everything else is in this repo: `vendor/mks5lboot-202/mks5lboot.exe`, the official Rockbox bootloader, and the `syscfgtool` bootloaders in `build/`.
 
@@ -27,19 +29,23 @@ Everything else is in this repo: `vendor/mks5lboot-202/mks5lboot.exe`, the offic
 
 Double-click **`run_guide.bat`** (or `python tools\ipod6g_guide.py`). Each run is logged to `logs/`.
 
-1. **Prepare:** copies Rockbox and a dump request to the iPod, then installs the syscfgtool bootloader over DFU.
+1. **Prepare:** copies official Rockbox 4.0 and a dump request to the iPod, then installs the syscfgtool bootloader over DFU.
 2. **Dump:** on reboot, the bootloader reads SysCFG and the full NOR to the iPod's disk.
-3. **Back up and stage:** the full NOR dump is copied to `originals/` on the PC. The new identity is staged on the iPod with a CRC request.
+3. **Back up and stage:** the NOR dump and the original SysCFG (`<serial>_<time>_syscfg.bin`) are copied to `originals/` on the PC. The new identity is staged on the iPod with a CRC request.
 4. **Flash:** on reboot, the bootloader runs its checks, writes NOR sector 0, verifies it and beeps.
 5. **Verify:** the PC checks the log and the read-back.
 6. **iTunes restore to 2.0.2 (manual).** The order matters: DFU → let iTunes download what it wants → wait for the iPod to come back → **Shift+Restore** and pick `iPod_35.2.0.2.ipsw`. Shift+Restore from normal mode says "not compatible".
-7. **Final:** re-adds Rockbox, writes `ORIGINAL SYSCFG - DO NOT DELETE/` to the iPod's disk, and installs the Rockbox dual-boot bootloader.
+7. **Final:** installs official Rockbox 4.0 (a `.rockbox` of another version is moved aside to `.rockbox.old-<time>`, not deleted), writes `ORIGINAL SYSCFG - DO NOT DELETE/` to the iPod's disk, and installs the Rockbox dual-boot bootloader. Rockbox 4.0 then starts by default; hold MENU for Apple 2.0.2.
+
+You don't press Enter between stages: the guide waits for each result to appear on the iPod's drive and plays a chime on the PC when a step is done. If Rockbox starts without offering its USB drive, the guide tells you to unplug and replug the cable.
 
 Options: `--bootloader syscfgtool` leaves the syscfgtool bootloader installed (it keeps the dump/revert path; the default is the official Rockbox bootloader). `--serial <serial>` skips the serial prompt.
 
 **DFU mode:** hold SELECT + MENU about 12 seconds until the screen stays black. Close iTunes **and** iTunesHelper (Task Manager) before a bootloader install.
 
-**Beeps after a bootloader install:** two beeps = installed. **One low tone = refused, nothing written.**
+**Beeps after a bootloader install (DFU):** two beeps = installed. **One low tone = refused, nothing written.**
+
+**After each syscfgtool step** (identity read, identity write) the iPod shows the result on screen for 5 seconds, green OK or red PROBLEM with the reason, then starts Rockbox. Tones: **three rising beeps = OK**, one long low tone = refused (nothing written), three long low tones = write failed. The iPod's speaker is quiet, so go by the screen and the PC chime.
 
 ## Must-knows
 

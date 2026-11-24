@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include "string-extra.h"
 
 #include "config.h"
 #include "system.h"
@@ -30,6 +31,8 @@
 #include "norboot-target.h"
 #include "crypto-s5l8702.h"
 #include "piezo.h"
+#include "lcd.h"
+#include "kernel.h"
 #include "syscfgvalid.h"
 
 #define DIR_PATH    "/syscfgtool"
@@ -51,6 +54,7 @@
 #define WRITE_TRIES 3
 
 extern unsigned short battery_level_disksafe;
+extern int line;  /* bootloader/common.c printf row */
 
 static unsigned char buf[CHUNK] __attribute__((aligned(16)));
 static unsigned char orig[SCV_SECTOR_SIZE] __attribute__((aligned(16)));
@@ -58,11 +62,180 @@ static unsigned char newsec[SCV_SECTOR_SIZE] __attribute__((aligned(16)));
 static unsigned char target[256];
 static char reqtext[64];
 
-static uint16_t happy[] = { 1000,100,0, 500,150,0, 0 };
-static uint16_t sad[]   = { 3000,500,0, 0 };
+/* {period us, duration ms, pause ms}..., 0. Long enough to hear across a room:
+ * three rising = done OK, one long low = refused (nothing written), three long low = write failed. */
+static uint16_t happy[] = { 1000,300,120, 750,300,120, 500,450,0, 0 };
+static uint16_t sad[]   = { 3000,900,0, 0 };
 #ifndef SYSCFGTOOL_DRYRUN
-static uint16_t fatal[] = { 3000,500,500, 3000,500,500, 3000,500,0, 0 };
+static uint16_t fatal[] = { 3000,800,300, 3000,800,300, 3000,800,0, 0 };
 #endif
+#define RESULT_HOLD_S 5
+
+/* The stock bootloader piezo_tone() toggles only pin P0.6 and leaves P0.7 wherever the
+ * boot ROM left it; on some boards that is silent (iPod #3, and the bridge unit, never
+ * beeped from a bootloader, though Rockbox's keyclick works). Rockbox's runtime driver
+ * drives P0.6 and P0.7 together as a pair (TA_OUT, PCON0 0x53). Do the same here by
+ * bit-banging both pins in antiphase, so the piezo gets the full differential swing. */
+static void diff_tone(uint32_t period_us, int32_t ms)
+{
+    int32_t stop = USEC_TIMER + ms * 1000;
+    uint32_t level = 0;
+
+    while ((int32_t)USEC_TIMER - stop < 0) {
+        level ^= 1;
+        GPIOCMD = 0x0060e | level;
+        GPIOCMD = 0x0070e | (level ^ 1);
+        udelay(period_us >> 1);
+    }
+    GPIOCMD = 0x0060e;
+    GPIOCMD = 0x0070e;
+}
+
+static void tone_seq(uint16_t *seq)
+{
+    uint16_t period;
+
+    while ((period = *seq++) != 0) {
+        diff_tone(period, *seq++);
+        udelay(*seq++ * 1000);
+    }
+}
+
+#ifdef SYSCFGTOOL_BEEPLAB
+/* Test-only (RAM image): play every piezo drive method in turn so one DFU run shows which
+ * one is audible on a given unit. Variant N makes N sounds and is labelled on screen. */
+#include "clocking-s5l8702.h"
+#include "button.h"
+
+static void gpio_sweep(bool both)  /* rising chirp ~400 Hz -> 10 kHz, ~1 s */
+{
+    for (uint32_t p = 2500; p > 100; p -= 25)
+        for (int i = 0; i < 16; i++) {
+            uint32_t level = i & 1;
+            GPIOCMD = 0x0060e | level;
+            if (both)
+                GPIOCMD = 0x0070e | (level ^ 1);
+            udelay(p >> 1);
+        }
+    GPIOCMD = 0x0060e;
+    if (both)
+        GPIOCMD = 0x0070e;
+}
+
+static void pwm_set(unsigned cycles)  /* Timer A PWM on TA_OUT, ~100 kHz / cycles */
+{
+    TACMD = (1 << 1);   /* TA_CLR */
+    TAPRE = 30 - 1;     /* 12 MHz / 4 / 30 = 100 kHz */
+    TACON = (1 << 8) | (1 << 6) | (1 << 4);  /* ECLK/4, ECLK, PWM mode; no interrupt */
+    TADATA0 = cycles;
+    TADATA1 = cycles << 1;
+    TACMD = (1 << 0);   /* TA_EN */
+}
+
+static void pwm_on(void)
+{
+    clockgate_enable(CLOCKGATE_TIMER, true);
+    PCON0 = (PCON0 & 0x00ffffff) | 0x53000000;  /* P0.6/P0.7 = TA_OUT pair */
+}
+
+static void beeplab_play(int n)
+{
+    switch (n) {
+    case 1: piezo_tone(500, 300); break;              /* stock: one pin, 2 kHz */
+    case 2: gpio_sweep(false); break;                  /* one pin, sweep */
+    case 3: gpio_sweep(true); break;                   /* both pins, sweep */
+    case 4: pwm_on(); pwm_set(22); udelay(400000); piezo_stop(); break;  /* timer, 4.5 kHz */
+    case 5: pwm_on();
+            for (unsigned c = 200; c >= 12; c -= 2) { pwm_set(c); udelay(10000); }
+            piezo_stop(); break;                       /* timer, sweep */
+    case 6: diff_tone(220, 400); break;                /* both pins, ~4.5 kHz */
+    case 7: clockgate_enable(CLOCKGATE_TIMER, true);
+            piezo_button_beep(true, false); udelay(400000); piezo_stop(); break;  /* Rockbox keyclick */
+    case 8: piezo_tone(220, 400); break;              /* one pin, ~4.5 kHz */
+    }
+}
+
+#define BEEPLAB_N 8
+static const char *const beeplab_names[] = { "",
+    "one pin, 2 kHz (stock)", "one pin, rising sweep", "two pins, rising sweep",
+    "timer PWM, 4.5 kHz", "timer PWM, rising sweep", "two pins, 4.5 kHz",
+    "Rockbox keyclick function", "one pin, 4.5 kHz" };
+
+static bool select_pressed(void)  /* edge: true once per press, waits for release */
+{
+    if (button_status() != BUTTON_SELECT)
+        return false;
+    while (button_status() != BUTTON_NONE)
+        sleep(HZ / 50);
+    return true;
+}
+
+static void beeplab_screen(const char *l1, const char *l2, const char *l3)
+{
+    reset_screen();
+    lcd_set_foreground(LCD_RGBPACK(255, 220, 0));
+    printf(" ");
+    printf("  BEEP TEST");
+    printf(" ");
+    printf("  %s", l1);
+    printf("  %s", l2);
+    lcd_set_foreground(LCD_WHITE);
+    printf(" ");
+    printf("  %s", l3);
+}
+
+/* Paced by the user: each variant repeats until SELECT moves to the next one. */
+static void beeplab(void)
+{
+    beeplab_screen("Press SELECT to start.", "Each variant repeats until you press SELECT.",
+                   "(starts by itself after 60 s)");
+    long t0 = current_tick;
+    while (!select_pressed() && TIME_BEFORE(current_tick, t0 + 60 * HZ))
+        sleep(HZ / 20);
+    for (int n = 1; n <= BEEPLAB_N; n++) {
+        char l1[40];
+        snprintf(l1, sizeof l1, "VARIANT %d of %d", n, BEEPLAB_N);
+        beeplab_screen(l1, beeplab_names[n], "SELECT = next variant");
+        long t1 = current_tick;
+        while (TIME_BEFORE(current_tick, t1 + 60 * HZ)) {   /* 60 s cap per variant */
+            beeplab_play(n);
+            bool next = false;
+            for (int w = 0; w < 30 && !next; w++) {          /* ~0.6 s gap, buttons live */
+                next = select_pressed();
+                sleep(HZ / 50);
+            }
+            if (next)
+                break;
+        }
+    }
+    beeplab_screen("Beep test finished.", "Which variant numbers made a sound?", "Rockbox starts now.");
+    sleep(HZ * 3);
+}
+#endif
+
+static char last_msg[160];
+static bool acted;
+
+/* Full-screen result, coloured, then the tone. syscfgtool_run() holds it on screen
+ * before Rockbox loads, so the outcome is visible even if the beeps aren't heard. */
+static void show_result(bool ok, const char *what, const char *detail, uint16_t *tone)
+{
+    reset_screen();
+    lcd_set_foreground(ok ? LCD_RGBPACK(64, 255, 64) : LCD_RGBPACK(255, 72, 72));
+    printf(" ");
+    printf("  syscfgtool");
+    printf(" ");
+    printf("  %s", ok ? "OK" : "PROBLEM");
+    printf("  %s", what);
+    if (detail && *detail)
+        printf("  %.50s", detail);
+    lcd_set_foreground(LCD_WHITE);
+    printf(" ");
+    printf("  Rockbox starts in %d seconds.", RESULT_HOLD_S);
+    printf(" ");
+    tone_seq(tone);
+    acted = true;
+}
 
 /* Copy NOR 0..size to path via a temp file + rename. Read-only on NOR. */
 static bool dump_nor_n(const char *path, int size)
@@ -109,6 +282,7 @@ static int read_small(const char *path, void *dst, int max)
 static void log_line(const char *msg)
 {
     printf("syscfgtool: %s", msg);
+    strlcpy(last_msg, msg, sizeof last_msg);
     int fd = open(FLASH_LOG, O_WRONLY | O_CREAT, 0666);
     if (fd < 0)
         return;
@@ -146,6 +320,7 @@ static bool syscfgtool_flash(void)
 
     char msg[160];
     uint16_t *tone = sad;
+    const char *what = "Flash REFUSED - nothing written";
     uint32_t crc_cur, crc_new;
 
     log_line("flash requested"
@@ -187,6 +362,7 @@ static bool syscfgtool_flash(void)
     if (r == SCV_NOOP) {
         log_line("NOOP NOR already holds target");
         tone = happy;
+        what = "Identity already written (no change)";
         goto out;
     }
 
@@ -198,6 +374,7 @@ static bool syscfgtool_flash(void)
              (unsigned long)crc_cur, (unsigned long)crc_new);
     log_line(msg);
     tone = happy;
+    what = "DRYRUN build: nothing written";
 #else
     bool ok = false;
     for (int i = 0; i < WRITE_TRIES && !ok; i++)
@@ -207,12 +384,15 @@ static bool syscfgtool_flash(void)
                  (unsigned long)crc_cur, (unsigned long)crc_new);
         log_line(msg);
         tone = happy;
+        what = "New identity WRITTEN and verified";
     } else if (write_sector0(orig)) {
         log_line("FAILED write; original sector RESTORED");
         tone = fatal;
+        what = "WRITE FAILED - original restored";
     } else {
         log_line("FAILED write; restore FAILED: sector 0 CORRUPT, use manual recovery");
         tone = fatal;
+        what = "WRITE FAILED - see flash.log";
     }
 #endif
 
@@ -220,7 +400,7 @@ out:
     if (!dump_nor_to(AFTER_OUT))
         log_line("WARN could not write nor-after.bin");
     retire_request();
-    piezo_seq(tone);
+    show_result(tone == happy, what, tone == happy ? "" : last_msg, tone);
     return true;
 }
 
@@ -233,7 +413,7 @@ static bool syscfgtool_dump(void)
     printf("syscfgtool: dump requested");
     bool ok = dump_nor_to(DUMP_OUT);
     printf(ok ? "syscfgtool: dumped NOR 0-32KB" : "syscfgtool: dump FAILED");
-    piezo_seq(ok ? happy : sad);
+    show_result(ok, ok ? "Identity read: NOR saved to disk" : "NOR dump FAILED", "", ok ? happy : sad);
     return true;
 }
 
@@ -293,16 +473,21 @@ static bool syscfgtool_dump_full(void)
     if (rename(FULL_REQ, retired) < 0)
         printf("syscfgtool: could not retire dumpfull.req");
     printf(ok ? "syscfgtool: dumped NOR 0-1MB" : "syscfgtool: full dump FAILED");
-    piezo_seq(ok ? happy : sad);
+    show_result(ok, ok ? "Full NOR saved to disk" : "Full NOR dump FAILED", "", ok ? happy : sad);
     return true;
 }
 
 /* Entry point from the bootloader. Returns true if the caller should offer USB mode. */
 bool syscfgtool_run(void)
 {
+#ifdef SYSCFGTOOL_BEEPLAB
+    beeplab();
+#endif
     /* dumps first, so a pending flash never hides the pre-write NOR image */
     bool full = syscfgtool_dump_full();
     bool dumped = syscfgtool_dump();
     bool flashed = syscfgtool_flash();
+    if (acted)
+        sleep(HZ * RESULT_HOLD_S);  /* keep the result on screen before Rockbox takes over */
     return flashed || dumped || full;
 }

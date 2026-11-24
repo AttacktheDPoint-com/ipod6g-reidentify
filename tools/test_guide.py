@@ -1,0 +1,209 @@
+"""Guide logic that needs no iPod: USB identity classes, stage detection, downloads, Rockbox swap."""
+import hashlib
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import add_rockbox
+import assets
+import ipod6g_guide as g
+
+# Synthetic ids shaped like real ones seen on iPod 6G units (serials/FwIds anonymized).
+APPLE_ORIGINAL = r"USB\VID_05AC&PID_1261\000A27001234A613"
+APPLE_PATCHED = r"USB\VID_05AC&PID_1261\000A270021414D71"
+NO_SERIAL = r"USB\VID_05AC&PID_1261\6&1A2B3C4D&2&4"  # first boot after an iTunes restore
+ROCKBOX = r"USB\VID_05AC&PID_1261\1ABCDEF01"         # had a mass-storage interface
+ROCKBOX_NODRIVE = r"USB\VID_05AC&PID_1261\3ABCDEF01"  # had none: no drive appeared
+
+
+class ClassifyUsbTests(unittest.TestCase):
+    def test_classes(self):
+        for ids, want in ((APPLE_ORIGINAL, "apple-original"), (APPLE_PATCHED, "apple-patched"),
+                          (NO_SERIAL, "no-serial"), (ROCKBOX, "rockbox"),
+                          (ROCKBOX_NODRIVE, "rockbox-nodrive"), ("", "none"),
+                          (r"USB\VID_05AC&PID_1261\100000000ABCDEF01ABCDEF01", "rockbox")):
+            self.assertEqual(g.classify_usb(ids), want, ids)
+
+    def test_apple_wins_over_other_lines(self):
+        self.assertEqual(g.classify_usb(NO_SERIAL + "\n" + APPLE_PATCHED), "apple-patched")
+
+
+class DetectTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.drive = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_fresh_ipod_prepares(self):
+        self.assertEqual(g.detect(self.drive, g.classify_usb(APPLE_ORIGINAL)), "prepare")
+
+    def test_no_serial_after_restore_never_prepares(self):
+        """The 2026-11-23 restart: an unreadable identity was treated as a fresh iPod."""
+        for usb in ("no-serial", "none", "rockbox", "rockbox-nodrive"):
+            self.assertEqual(g.detect(self.drive, usb), "ask_identity", usb)
+
+    def test_patched_with_leftover_dump_request_finishes(self):
+        (self.drive / "syscfgtool").mkdir()
+        (self.drive / "syscfgtool" / "dump.req").write_bytes(b"")
+        self.assertEqual(g.detect(self.drive, "apple-patched"), "finish")
+
+    def test_patched_before_restore_goes_to_itunes_path(self):
+        """Flashed but not restored yet (booted the old Apple firmware): don't skip the restore."""
+        d = self.drive / "syscfgtool"
+        d.mkdir()
+        (d / "nor.bin").write_bytes(b"x")
+        (d / "flash.done").write_bytes(b"")
+        (d / "nor-after.bin").write_bytes(b"y")
+        self.assertEqual(g.detect(self.drive, "apple-patched"), "verify")
+        self.assertEqual(g.detect(self.drive, "no-serial"), "verify")  # files decide, not USB
+
+    def test_refused_attempt_restages(self):
+        d = self.drive / "syscfgtool"
+        d.mkdir()
+        for name in ("nor.bin", "nor-after.bin"):
+            (d / name).write_bytes(b"same")
+        (d / "flash.done").write_bytes(b"")
+        (d / "flash.log").write_text("flash requested\nREFUSE power: input=0 vbat=3500mV need>=3700mV\n")
+        self.assertTrue(g.refused_unchanged(d))
+        g.retire_attempt(d)
+        self.assertEqual(g.detect(self.drive, "rockbox"), "stage")
+        self.assertEqual(len(list(d.glob("*.refused-*"))), 3)
+
+    def test_changed_nor_is_not_a_plain_refusal(self):
+        d = self.drive / "syscfgtool"
+        d.mkdir()
+        (d / "nor.bin").write_bytes(b"before")
+        (d / "nor-after.bin").write_bytes(b"after")
+        (d / "flash.log").write_text("FAILED write; original sector RESTORED\n")
+        self.assertFalse(g.refused_unchanged(d))
+
+    def test_dump_of_already_patched_nor_never_stages(self):
+        """iPod #3 2026-11-24: a later dump on a finished unit must not lead to a second patch."""
+        root = Path(__file__).resolve().parent.parent
+        fx = root / "fixtures" if (root / "fixtures").is_dir() else root / "originals"
+        d = self.drive / "syscfgtool"
+        d.mkdir()
+        (d / "nor.bin").write_bytes((fx / "syscfg_2").read_bytes())  # patched identity
+        self.assertEqual(g.detect(self.drive, "apple-patched"), "finish")
+        self.assertEqual(g.detect(self.drive, "rockbox"), "ask_identity")
+        (d / "nor.bin").write_bytes((fx / "syscfg_2original").read_bytes())
+        self.assertEqual(g.detect(self.drive, "rockbox"), "stage")
+
+    def test_dump_requested_not_run(self):
+        (self.drive / "syscfgtool").mkdir()
+        self.assertEqual(g.detect(self.drive, "apple-original"), "await_dump")
+
+
+class AssetsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.proj, self.saved = assets.PROJ, dict(assets.ASSETS)
+        assets.PROJ = Path(self.tmp.name)
+        self.body = b"firmware bytes"
+        assets.ASSETS = {"x": ("x.bin", "https://example.invalid/x.bin",
+                               hashlib.sha256(self.body).hexdigest(), len(self.body), "test file")}
+
+    def tearDown(self):
+        assets.PROJ, assets.ASSETS = self.proj, self.saved
+        self.tmp.cleanup()
+
+    def _fetch(self, body):
+        def fetch(url, dest, size):
+            part = dest.with_name(dest.name + ".part")
+            part.write_bytes(body)
+            return part
+        return fetch
+
+    def test_downloads_and_verifies(self):
+        p = assets.ensure("x", ask=lambda q: True, fetch=self._fetch(self.body))
+        self.assertEqual(p.read_bytes(), self.body)
+
+    def test_bad_download_not_used(self):
+        with self.assertRaises(SystemExit):
+            assets.ensure("x", ask=lambda q: True, fetch=self._fetch(b"tampered"))
+        self.assertFalse((assets.PROJ / "x.bin").exists())
+        self.assertTrue((assets.PROJ / "x.bin.part").exists())
+
+    def test_declined(self):
+        with self.assertRaises(SystemExit):
+            assets.ensure("x", ask=lambda q: False, fetch=self._fetch(self.body))
+
+    def test_declined_optional(self):
+        self.assertIsNone(assets.ensure("x", ask=lambda q: False, fetch=None, required=False))
+
+    def test_present_and_good_no_download(self):
+        (assets.PROJ / "x.bin").write_bytes(self.body)
+        self.assertEqual(assets.ensure("x", ask=lambda q: 1 / 0, fetch=None), assets.PROJ / "x.bin")
+
+    def test_wrong_existing_file_moved_aside(self):
+        (assets.PROJ / "x.bin").write_bytes(b"old")
+        assets.ensure("x", ask=lambda q: True, fetch=self._fetch(self.body))
+        self.assertEqual((assets.PROJ / "x.bin.bad").read_bytes(), b"old")
+
+    def test_pinned_hashes_look_right(self):
+        for name, (fname, url, sha, size, _) in self.saved.items():
+            self.assertRegex(sha, r"^[0-9a-f]{64}$", name)
+            self.assertTrue(url.startswith("https://") and url.endswith(fname), name)
+
+
+class RockboxSwapTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.drive = root / "ipod"
+        self.drive.mkdir()
+        self.zip = root / "rb.zip"
+        with zipfile.ZipFile(self.zip, "w") as z:
+            z.writestr(".rockbox/", "")
+            z.writestr(".rockbox/rockbox-info.txt", "Target: ipod6g\nVersion: 4.0\n")
+            z.writestr(".rockbox/rockbox.ipod", b"RB40")
+        self.saved, add_rockbox.ZIP = add_rockbox.ZIP, self.zip
+
+    def tearDown(self):
+        add_rockbox.ZIP = self.saved
+        self.tmp.cleanup()
+
+    def test_other_version_moved_aside(self):
+        old = self.drive / ".rockbox"
+        old.mkdir()
+        (old / "rockbox-info.txt").write_text("Version: 3cbafa07a2M-250628\n")
+        add_rockbox.ensure_rockbox(self.drive)
+        self.assertEqual(add_rockbox.rockbox_version(self.drive / ".rockbox"), "4.0")
+        moved = list(self.drive.glob(".rockbox.old-*"))
+        self.assertEqual(len(moved), 1)
+        self.assertEqual(add_rockbox.rockbox_version(moved[0]), "3cbafa07a2M-250628")
+
+    def test_fresh_copy_turns_usb_hid_off(self):
+        add_rockbox.ensure_rockbox(self.drive)
+        self.assertEqual((self.drive / ".rockbox" / "config.cfg").read_text(), "usb hid: off\n")
+
+    def test_existing_config_only_hid_line_changed(self):
+        add_rockbox.ensure_rockbox(self.drive)
+        cfg = self.drive / ".rockbox" / "config.cfg"
+        cfg.write_text("volume: -20\nusb hid: on\ntheme: x\n")
+        add_rockbox.ensure_usb_storage(self.drive)
+        self.assertEqual(cfg.read_text(), "volume: -20\nusb hid: off\ntheme: x\n")
+        baks = list(cfg.parent.glob("config.cfg.bak-*"))
+        self.assertEqual(len(baks), 1)
+        self.assertEqual(baks[0].read_text(), "volume: -20\nusb hid: on\ntheme: x\n")
+        add_rockbox.ensure_usb_storage(self.drive)  # already off: no second backup
+        self.assertEqual(len(list(cfg.parent.glob("config.cfg.bak-*"))), 1)
+
+    def test_config_without_hid_line_gets_one(self):
+        add_rockbox.ensure_rockbox(self.drive)
+        cfg = self.drive / ".rockbox" / "config.cfg"
+        cfg.write_text("volume: -20\n")
+        add_rockbox.ensure_usb_storage(self.drive)
+        self.assertEqual(cfg.read_text(), "volume: -20\nusb hid: off\n")
+
+    def test_same_version_kept(self):
+        add_rockbox.ensure_rockbox(self.drive)
+        add_rockbox.ensure_rockbox(self.drive)
+        self.assertFalse(list(self.drive.glob(".rockbox.old-*")))
+
+
+if __name__ == "__main__":
+    unittest.main()

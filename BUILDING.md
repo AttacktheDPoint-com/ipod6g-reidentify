@@ -34,6 +34,20 @@ cd .. && make CROSS=x86_64-w64-mingw32-
 
 The regenerated `dualboot.c` used for the shipped exe is kept as `vendor/mks5lboot-202/dualboot-generated.c`.
 
+## Beep test (RAM-only, no NOR write code)
+
+If an iPod seems silent, first check the back case is on: the 6G piezo is mounted on it. To compare piezo
+drive methods on a unit, build the dry-run bootloader with `SYSCFGTOOL_BEEPLAB` and RAM-run it:
+
+```
+python3 /path/to/rockbox-patches/apply_hook.py . --dryrun
+echo '#define SYSCFGTOOL_BEEPLAB 1' >> bootloader/syscfgtool_config.h
+cd build-bl6g && make && mks5lboot --mkdfu-raw bootloader.bin beeplab.dfu   # then --dfusend from DFU
+```
+
+It waits for SELECT, then plays 8 numbered variants (one pin / two pins / timer PWM, fixed tones and
+rising sweeps), each repeating until SELECT. All 8 were audible on iPod #3 with the back case fitted.
+
 ## Host tests for the validator
 
 ```

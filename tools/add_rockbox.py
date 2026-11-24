@@ -5,7 +5,8 @@
   python tools/add_rockbox.py --skip-copy                          # disk already prepared
 
 1. Finds the iPod's FAT32 volume (by disk FriendlyName), copies .rockbox/ from
-   Olsro's zip and verifies every file. Refuses if .rockbox already exists.
+   the official Rockbox 4.0 zip (downloaded if missing) and verifies every file.
+   A .rockbox of another version is moved aside to .rockbox.old-<time>, never deleted.
    Writes the unit's ORIGINAL SysCFG (from originals/, matched by serial) plus a
    warning README to "ORIGINAL SYSCFG - DO NOT DELETE/" on the drive.
 2. Asks you to eject and enter DFU, waits for the DFU device.
@@ -21,9 +22,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import syscfg6g  # noqa: E402
+import assets  # noqa: E402
 
 PROJ = Path(__file__).resolve().parent.parent
-ZIP = PROJ / "ipodclassic6g-rockbox-full-with-flashtools.zip"
+ZIP = assets.path("rockbox")  # official Rockbox 4.0 (tools/assets.py downloads and verifies it)
 MKS5L = PROJ / "vendor" / "mks5lboot-202" / "mks5lboot.exe"  # dualboot blob rebuilt: knows 2.0.2 (vendor/README.md)
 BOOTLOADERS = {
     "official": PROJ / "vendor" / "ipodpatcher" / "bootloader-ipod6g.ipod",
@@ -57,6 +59,26 @@ def _rockbox_members(z):
     return members
 
 
+def _version(info: str) -> str:
+    for line in info.splitlines():
+        if line.startswith("Version:"):
+            return line.split(":", 1)[1].strip()
+    return ""
+
+
+def rockbox_version(rbdir: Path) -> str:
+    """Version line of <rbdir>/rockbox-info.txt ('' if missing)."""
+    p = rbdir / "rockbox-info.txt"
+    return _version(p.read_text(errors="replace")) if p.is_file() else ""
+
+
+def zip_version() -> str:
+    with zipfile.ZipFile(ZIP) as z:
+        if ".rockbox/rockbox-info.txt" not in z.namelist():
+            sys.exit(f"{ZIP.name} has no .rockbox/rockbox-info.txt; not a Rockbox build zip")
+        return _version(z.read(".rockbox/rockbox-info.txt").decode(errors="replace"))
+
+
 def rockbox_mismatches(root: Path, prefix_dir: str = ".rockbox") -> list:
     """Files under root/prefix_dir that are missing or differ from the zip's .rockbox/."""
     bad = []
@@ -70,15 +92,52 @@ def rockbox_mismatches(root: Path, prefix_dir: str = ".rockbox") -> list:
     return bad
 
 
+USB_STORAGE_LINE = "usb hid: off"
+
+
+def ensure_usb_storage(drive: Path):
+    """Turn off Rockbox's USB HID (default on), so Rockbox offers its USB drive.
+
+    With HID on, Rockbox connected as a keypad ('USB keypad mode: multimedia') and no drive
+    appeared (seen on iPod #3, 2026-11-24). Only the 'usb hid' line is touched; an existing
+    config.cfg is copied to config.cfg.bak-<time> before it is changed."""
+    cfg = drive / ".rockbox" / "config.cfg"
+    if not cfg.exists():
+        syscfg6g.write_new(cfg, (USB_STORAGE_LINE + "\n").encode())
+        print(f"Rockbox USB HID off (drive mode) -> {cfg}")
+        return
+    text = cfg.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    hid = [i for i, l in enumerate(lines) if l.strip().lower().startswith("usb hid:")]
+    if hid and all(lines[i].strip().lower() == USB_STORAGE_LINE for i in hid):
+        return
+    syscfg6g.write_new(cfg.with_name(f"config.cfg.bak-{time.strftime('%Y%m%d-%H%M%S')}"), text.encode("utf-8"))
+    for i in hid:
+        lines[i] = USB_STORAGE_LINE
+    if not hid:
+        lines.append(USB_STORAGE_LINE)
+    cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Rockbox USB HID turned off in {cfg} (old file kept as .bak)")
+
+
 def ensure_rockbox(drive: Path):
     """Make sure drive/.rockbox matches the zip. Copies via a staging dir + rename; never overwrites."""
     dest = drive / ".rockbox"
+    if dest.exists() and rockbox_version(dest) != zip_version():
+        old = drive / f".rockbox.old-{time.strftime('%Y%m%d-%H%M%S')}"
+        try:
+            dest.rename(old)
+        except OSError as e:
+            sys.exit(f"could not move the old {dest} aside ({e}). Close anything using the iPod drive "
+                     "(Explorer windows, music players) and re-run.")
+        print(f"moved the existing Rockbox ({rockbox_version(old) or 'unknown version'}) aside -> {old}")
     if dest.exists():
         bad = rockbox_mismatches(drive)
         if bad:
             sys.exit(f"{dest} exists but {len(bad)} files are missing/different (e.g. {bad[:2]}), "
                      "probably an interrupted copy. Rename or move that folder aside yourself, then re-run.")
         print(f"{dest} already present and verified against the zip")
+        ensure_usb_storage(drive)
         return
     stage = drive / ".rockbox.partial"
     if stage.exists():
@@ -104,6 +163,7 @@ def ensure_rockbox(drive: Path):
         sys.exit(f"verify FAILED for {len(bad)} files in {stage}, e.g. {bad[:3]}")
     stage.rename(dest)
     print(f"copied and verified {sum(not m.is_dir() for m in members)} files -> {dest}")
+    ensure_usb_storage(drive)
 
 
 def copy_rockbox(drive: Path):
@@ -131,9 +191,13 @@ DO NOT LOSE THIS FILE. Without it the iPod cannot be returned to its original
 identity (the Firmware ID is unique per unit; generic values will not match).
 Keep a copy somewhere other than this iPod: an iTunes restore erases this disk.
 
-To revert: boot Olsro's Rockbox build, copy this 'syscfg' to the root of the
-iPod, then System > Debug (Keep Out!) > Flash SysCfg (from file to NOR), on a
-wall charger. Then DFU + iTunes restore 1.1.2 (6G) / 2.0.1 (6.5G).
+To revert: with the ipod6g-reidentify tool
+(https://github.com/AttacktheDPoint-com/ipod6g-reidentify), install the
+syscfgtool bootloader, request a dump, then
+  python tools\\syscfg6g.py stage <drive> --revert "<this folder>\\syscfg"
+and reboot on USB power. (Olsro's Rockbox build can also do it: copy this
+'syscfg' to the iPod root, System > Debug > Flash SysCfg, on a wall charger.)
+Then DFU + iTunes restore 1.1.2 (6G) / 2.0.1 (6.5G).
 """
 
 
@@ -183,9 +247,11 @@ def main():
     if not a.skip_copy and not a.serial:
         ap.error("--serial is required so the original SysCFG can be written to the drive")
     bl = BOOTLOADERS[a.bootloader]
-    for f in (MKS5L, bl) + (() if a.skip_copy else (ZIP,)):
+    for f in (MKS5L, bl):
         if not f.exists():
             sys.exit(f"missing {f}")
+    if not a.skip_copy:
+        assets.ensure("rockbox")
 
     if not a.skip_copy:
         drive, letters = find_ipod_volume()

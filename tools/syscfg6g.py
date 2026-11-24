@@ -282,8 +282,11 @@ def stage(drive, revert_from: Path = None) -> Path:
             raise ValueError(f"revert source serial {target.serial} is not this unit ({cur.serial})")
     else:
         target = patch(cur)
-    bk = _backup_bytes(nor, f"{cur.serial}_{_stamp()}_nor.bin")
+    stamp = _stamp()
+    bk = _backup_bytes(nor, f"{cur.serial}_{stamp}_nor.bin")
     print(f"NOR backed up -> {bk}")
+    sc = _backup_bytes(bytes(cur.data), f"{cur.serial}_{stamp}_syscfg.bin")
+    print(f"SysCFG backed up -> {sc}")
 
     src = d / "syscfg.flash"
     _set_aside(src, "old")
