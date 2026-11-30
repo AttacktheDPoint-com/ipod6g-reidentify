@@ -11,3 +11,5 @@ rockbox-ipod6g-*.zip
 iTunes*Setup*.exe
 __pycache__/
 *.pyc
+# extra backup folders, one per line (personal)
+mirrors.txt

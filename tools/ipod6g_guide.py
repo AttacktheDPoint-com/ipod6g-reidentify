@@ -21,11 +21,11 @@ sys.path.insert(0, str(HERE))
 import syscfg6g  # noqa: E402
 import add_rockbox  # noqa: E402
 import assets  # noqa: E402
+import usb_history  # noqa: E402
 
 PROJ = HERE.parent
 TOOL_BL = add_rockbox.BOOTLOADERS["syscfgtool"]
 IPSW = assets.path("ipsw")
-PATCHED_FWID = syscfg6g.PRESET_FWID_WORD  # appears in the iPod's USB serial once patched
 LOG = PROJ / "logs" / f"guide-{datetime.datetime.now():%Y%m%d-%H%M%S}.log"
 WIDTH = 72
 DONE_MARK = "INSTALL-COMPLETE.txt"  # written only after a confirmed final bootloader install
@@ -79,11 +79,14 @@ def usb_identity() -> str:
                           "| % { $_.InstanceId }")
 
 
-def classify_usb(ids: str) -> str:
+def classify_usb(ids: str, patched=None) -> str:
     """What the iPod's USB identity says about it.
 
-    apple-patched  : Apple firmware, serial 000A2700 + the preset FwId word (identity already changed)
-    apple-original : Apple firmware, serial 000A2700 + any other word (original identity)
+    apple-patched  : Apple firmware, serial 000A2700 + the old preset FwId word (flashed before 2026-11-30)
+    apple-known    : Apple firmware, FwId of a unit we hold a 9ZU/9ZS backup for. The patch keeps FwId, so
+                     this is patched OR reverted: detect() asks, never assumes "finish".
+    apple-original : Apple firmware, any other FwId. May be a patched unit flashed elsewhere: harmless,
+                     "prepare" dumps NOR and detect() then sees the 7G serial (never re-patches).
     rockbox        : Rockbox running with its USB drive offered (serial like 1ABCDEF01)
     rockbox-nodrive: Rockbox running without the drive (serial starts with 3; seen with no storage interface)
     no-serial      : the device sent no serial; Windows made one up (contains '&'). Seen on the first boot
@@ -95,7 +98,11 @@ def classify_usb(ids: str) -> str:
         return "none"
     for s in serials:
         if s.startswith("000A2700") and len(s) == 16:
-            return "apple-patched" if s[8:] == PATCHED_FWID else "apple-original"
+            if s[8:] == syscfg6g.PRESET_FWID_WORD:
+                return "apple-patched"
+            patched = syscfg6g.patched_fwids() if patched is None else patched
+            # Own FwId is kept by the patch, so a known FwId may be the unit AFTER a revert: ambiguous.
+            return "apple-known" if s[8:] in patched else "apple-original"
     if any("&" in s for s in serials):
         return "no-serial"
     return "rockbox-nodrive" if all(s.startswith("3") for s in serials) else "rockbox"
@@ -382,6 +389,10 @@ def main():
 
     while True:
         drive = wait_drive("connect the iPod")
+        try:  # Windows' USB history holds each iPod's original FwId: keep a copy (reconstruct6g.py)
+            say(f"USB history saved: {usb_history.snapshot(syscfg6g.ORIGINALS).name}")
+        except Exception as e:
+            say(f"WARNING: USB history snapshot failed: {e}")
         state = detect(drive)
         say(f"Detected stage: {state}")
         if state == "prepare":

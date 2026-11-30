@@ -25,6 +25,29 @@ class ClassifyUsbTests(unittest.TestCase):
                           (r"USB\VID_05AC&PID_1261\100000000ABCDEF01ABCDEF01", "rockbox")):
             self.assertEqual(g.classify_usb(ids), want, ids)
 
+    def test_own_fwid_known_from_patched_backup(self):
+        """Patch keeps FwId: a unit is 'patched' when a 9ZU/9ZS backup with that FwId is on record."""
+        own = r"USB\VID_05AC&PID_1261\000A27001234A613"
+        self.assertEqual(g.classify_usb(own, patched={"21414D71", "1234A613"}), "apple-known")
+        self.assertEqual(g.classify_usb(own, patched={"21414D71"}), "apple-original")
+
+    def test_known_fwid_never_finishes(self):
+        """Reverted unit (own FwId == its patched backup's): must ask, not write the done marker."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(g.detect(Path(d), "apple-known"), "ask_identity")
+
+    def test_patched_fwids_reads_backups(self):
+        import syscfg6g, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            root = Path(__file__).resolve().parent.parent
+            fx = root / "fixtures" if (root / "fixtures").is_dir() else root / "originals"
+            o = syscfg6g.load(fx / "syscfg_2original")
+            (d / "orig").write_bytes(bytes(o.data))
+            (d / "flashed").write_bytes(bytes(syscfg6g.patch(o).data))
+            self.assertEqual(syscfg6g.patched_fwids(d), {"21414D71", o.words("FwId", 3)[1].upper()})
+
     def test_apple_wins_over_other_lines(self):
         self.assertEqual(g.classify_usb(NO_SERIAL + "\n" + APPLE_PATCHED), "apple-patched")
 

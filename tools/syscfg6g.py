@@ -20,6 +20,13 @@ MAGIC = b"gfCS"
 REQUIRED_TAGS = {"SrNm", "FwId", "HwId", "HwVr", "Codc", "SwVr", "MLBN", "Mod#", "Regn"}
 
 ORIGINALS = Path(__file__).resolve().parent.parent / "originals"
+_REAL_ORIGINALS = ORIGINALS  # mirroring only for the real store (tests repoint ORIGINALS)
+
+
+def _mirror(path: Path):
+    if path.parent.resolve() == _REAL_ORIGINALS.resolve():
+        import backup_mirror
+        backup_mirror.mirror(path)
 
 # serial suffix -> (model, model number, color), from iPodModelsBySNEndingModelNumber
 MODELS = {
@@ -126,9 +133,8 @@ def patch(cfg: SysCfg) -> SysCfg:
     suffix, modnum = SEVENTH_GEN[model[2]]
     out = SysCfg(bytes(cfg.data))
     out.set_text("SrNm", cfg.serial[:-3] + suffix)
-    fwid = out.words("FwId", 3)
-    fwid[1] = PRESET_FWID_WORD
-    out.set_words("FwId", fwid)
+    # FwId is kept (2026-11-30: #2 restored to 2.0.4 and booted with its own FwId). Units flashed before
+    # that carry PRESET_FWID_WORD. Keeping it means an original is rebuildable from the case serial alone.
     hw = out.words("HwVr", 2)
     hw[1] = f"{int(PRESET_HWVR, 16):08X}"
     out.set_words("HwVr", hw)
@@ -162,7 +168,22 @@ def backup(cfg: SysCfg, dest_dir: Path = None) -> Path:
     write_new(path, bytes(cfg.data))
     if path.read_bytes() != bytes(cfg.data):
         raise IOError(f"backup verify failed: {path}")
+    _mirror(path)
     return path
+
+
+def patched_fwids(dest_dir: Path = None) -> set:
+    """FwId middle words of re-identified (9ZU/9ZS) units we hold backups for, plus the old preset."""
+    out = {PRESET_FWID_WORD}
+    d = dest_dir or ORIGINALS
+    for p in sorted(d.iterdir()) if d.is_dir() else []:
+        try:
+            c = load(p)
+        except Exception:
+            continue
+        if c.serial[-3:] in ("9ZU", "9ZS"):
+            out.add(c.words("FwId", 3)[1].upper())
+    return out
 
 
 def find_backup(serial_prefix: str, dest_dir: Path = None) -> Path:
@@ -259,6 +280,7 @@ def _backup_bytes(data: bytes, name: str, dest_dir: Path = None) -> Path:
     write_new(path, data)
     if path.read_bytes() != data:
         raise IOError(f"backup verify failed: {path}")
+    _mirror(path)
     return path
 
 

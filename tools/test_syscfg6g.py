@@ -9,10 +9,17 @@ ORIG = Path(__file__).resolve().parent.parent / "fixtures"  # synthetic, anonymi
 DEFAULT_ORIGINALS = s.ORIGINALS
 
 
+def patched_2() -> bytes:
+    """GUI preset output for #2, but with #2's own FwId middle word (the patch keeps FwId since 2026-11-30)."""
+    b = bytearray((ORIG / "syscfg_2").read_bytes())
+    b[52:56] = (ORIG / "syscfg_2original").read_bytes()[52:56]
+    return bytes(b)
+
+
 class PatchTests(unittest.TestCase):
     def test_matches_gui_preset(self):
         out = s.patch(s.load(ORIG / "syscfg_2original"))
-        self.assertEqual(bytes(out.data), (ORIG / "syscfg_2").read_bytes())
+        self.assertEqual(bytes(out.data), patched_2())
 
     def test_patch_unit1_black_7g(self):
         out = s.patch(s.load(ORIG / "syscfg_1"))
@@ -96,7 +103,7 @@ class BackupTests(unittest.TestCase):
             s.ORIGINALS = store
             try:
                 s.cmd_auto(type("A", (), {"drive": str(drive)}))
-                self.assertEqual((drive / "syscfg").read_bytes(), (ORIG / "syscfg_2").read_bytes())
+                self.assertEqual((drive / "syscfg").read_bytes(), patched_2())
                 backups = list(store.iterdir())
                 self.assertEqual(len(backups), 1)
                 self.assertEqual(backups[0].read_bytes(), original)
@@ -144,7 +151,7 @@ class StageVerifyTests(unittest.TestCase):
         cur, new = (d / "flash.req").read_text().split()
         self.assertEqual(int(cur, 16), zlib.crc32(self.nor[:s.SIZE]))
         target = (d / "syscfg.flash").read_bytes()
-        self.assertEqual(target, (ORIG / "syscfg_2").read_bytes())
+        self.assertEqual(target, patched_2())
         self.assertEqual(int(new, 16), zlib.crc32(target))
         self.assertFalse((d / "dump.req").exists())
         self.assertEqual(len(list(self.store.glob("*_nor.bin"))), 1)
@@ -172,7 +179,7 @@ class StageVerifyTests(unittest.TestCase):
         self.assertTrue(s.verify(self.drive))
         s.stage(self.drive, revert_from=ORIG / "syscfg_2original")
         cur, _ = (d / "flash.req").read_text().split()
-        self.assertEqual(int(cur, 16), zlib.crc32((ORIG / "syscfg_2").read_bytes()))
+        self.assertEqual(int(cur, 16), zlib.crc32(patched_2()))
         self.assertEqual((d / "syscfg.flash").read_bytes(), (ORIG / "syscfg_2original").read_bytes())
 
     def test_revert_from_stage_backup(self):

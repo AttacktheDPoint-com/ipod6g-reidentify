@@ -311,3 +311,13 @@ Dumps: `dumps/ipod1-202/`, `dumps/ipod2-202/` (RAM-run dry-run image, read-only)
 
 - The editor jar maps the white 80GB to `MB029`, the black 160GB to `MB150`, and the white 160GB to `MB145`. The guide uses `MB147` for every 6G.
 
+## 2026-11-30: the patch keeps the unit's own FwId
+- A test unit was flashed with the 7G identity but its own original FwId middle word (all other fields as the
+  editor preset). The bootloader wrote and verified it; iTunes then restored it (plain Restore installed 2.0.4,
+  Shift+Restore 2.0.2) and it boots. Its USB serial became `000A2700` + its own word.
+- So the patch no longer writes the preset FwId (`21414D71`). Units flashed earlier carry it. Keeping FwId means
+  an original is rebuildable from the case serial alone (`tools/reconstruct6g.py`), and flashed units no longer
+  share one USB/FireWire ID. One unit tested; iTunes sync not tested.
+- The guide detects patched units by the old preset FwId, or (ambiguous, so it asks) by a FwId that a
+  re-identified backup on this PC holds. Every backup is mirrored (`tools/backup_mirror.py`), and Windows' USB
+  history of iPod Classics is snapshotted each run (`tools/usb_history.py`): it records the original FwId.
