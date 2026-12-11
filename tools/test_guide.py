@@ -277,5 +277,37 @@ class AskSerialTests(unittest.TestCase):
         self.assertIn("Re-run", str(cm.exception))
 
 
+class SerialFromUsbTests(AskSerialTests):
+    """The final step finds the serial from the iPod's own FwId; no typing when one backup matches."""
+    def test_usb_fwid(self):
+        self.assertEqual(g.usb_fwid(APPLE_ORIGINAL), "1234A613")
+        self.assertEqual(g.usb_fwid(NO_SERIAL + "\n" + ROCKBOX), "")
+
+    def test_match_by_own_fwid(self):
+        o = self.syscfg6g.load(self.syscfg6g.ORIGINALS / "orig.bin")
+        self.assertEqual(g.serial_from_backups(o.words("FwId", 3)[1].upper()), self.serial)
+
+    def test_no_match_unknown_or_preset(self):
+        self.assertEqual(g.serial_from_backups("DEADBEEF"), "")
+        self.assertEqual(g.serial_from_backups(self.syscfg6g.PRESET_FWID_WORD), "")
+        self.assertEqual(g.serial_from_backups(""), "")
+
+    def test_two_units_same_fwid_is_ambiguous(self):
+        o = self.syscfg6g.load(self.syscfg6g.ORIGINALS / "orig.bin")
+        other = self.syscfg6g.SysCfg(bytes(o.data))
+        other.set_text("SrNm", "ZZ9999ZZ" + o.serial[-3:])
+        (self.syscfg6g.ORIGINALS / "other.bin").write_bytes(bytes(other.data))
+        self.assertEqual(g.serial_from_backups(o.words("FwId", 3)[1].upper()), "")
+
+    def test_find_serial_uses_usb_without_asking(self):
+        o = self.syscfg6g.load(self.syscfg6g.ORIGINALS / "orig.bin")
+        saved = g.usb_identity
+        g.usb_identity = lambda: "USB\\VID_05AC&PID_1261\\000A2700" + o.words("FwId", 3)[1].upper()
+        try:
+            self.assertEqual(g.find_serial(None), self.serial)
+        finally:
+            g.usb_identity = saved
+
+
 if __name__ == "__main__":
     unittest.main()

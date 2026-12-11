@@ -314,6 +314,47 @@ def backed_up_serials(dest_dir: Path = None) -> list:
     return sorted(out)
 
 
+def usb_fwid(ids: str) -> str:
+    """FwId middle word from the iPod's USB serial (000A2700 + word, Apple firmware), or ''."""
+    for i in ids.split():
+        sn = i.rsplit("\\", 1)[-1].upper()
+        if sn.startswith("000A2700") and len(sn) == 16:
+            return sn[8:]
+    return ""
+
+
+def serial_from_backups(fwid: str, dest_dir: Path = None) -> str:
+    """Original serial of the one backup whose FwId matches the connected iPod; '' if none or ambiguous.
+    The patch keeps each unit's own FwId, so this identifies the unit without typing. Units flashed
+    before 2026-11-30 share the preset FwId: never matched here, they get the question."""
+    if not fwid or fwid == syscfg6g.PRESET_FWID_WORD:
+        return ""
+    dest_dir = dest_dir or syscfg6g.ORIGINALS
+    found = set()
+    for p in sorted(dest_dir.iterdir()) if dest_dir.is_dir() else ():
+        try:
+            c = syscfg6g.load(p)
+        except (ValueError, OSError):
+            continue
+        if syscfg6g.is_original(c) and c.words("FwId", 3)[1].upper() == fwid:
+            found.add(c.serial)
+    return found.pop() if len(found) == 1 else ""
+
+
+def find_serial(hint: str = None) -> str:
+    """--serial, else the serial worked out from the iPod's USB FwId and the backups, else ask."""
+    if not hint:
+        try:
+            auto = serial_from_backups(usb_fwid(usb_identity()))
+        except Exception as e:
+            say(f"Couldn't work out the serial automatically ({e}).")
+            auto = ""
+        if auto:
+            say(f"This iPod is {auto}: its Firmware ID matches the backup of that serial on this PC.")
+            return auto
+    return ask_serial(hint)
+
+
 def ask_serial(hint: str = None, ask=input) -> str:
     """Ask until the serial matches an original backup on this PC. Never exits on bad input; 'q' stops."""
     serial = (hint or "").strip().upper()
@@ -349,7 +390,7 @@ def stage_finish(drive: Path, serial_hint: str, bootloader: str):
         "Copies official Rockbox 4.0 and a folder 'ORIGINAL SYSCFG - DO NOT DELETE' (this iPod's original "
         "identity plus a README: do not update to 2.0.4, do not lose this file). Then installs the "
         f"{bootloader} Rockbox bootloader over DFU, so Rockbox 4.0 starts by default.")
-    serial = ask_serial(serial_hint)
+    serial = find_serial(serial_hint)
     add_rockbox.write_original(drive, serial)
     leftover = drive / "syscfgtool"
     if leftover.exists():  # from an earlier run; the restore normally wipes it
