@@ -365,5 +365,24 @@ class RecoverBackupsTests(unittest.TestCase):
         self.assertEqual(g.serial_from_backups(self.o.words("FwId", 3)[1].upper()), self.o.serial)
 
 
+class RecoverIfUnknownTests(RecoverBackupsTests):
+    """A changed iPod whose backups live only in the mirrors is recognised, not treated as fresh."""
+    def test_unknown_fwid_triggers_recovery_then_known(self):
+        import backup_mirror
+        fw = self.o.words("FwId", 3)[1].upper()
+        mirror = self.root / "mirror"; mirror.mkdir()
+        flashed = self.syscfg6g.patch(self.o)
+        (mirror / f"{flashed.serial}_20261211-194241_nor-after.bin").write_bytes(bytes(flashed.data))
+        saved = backup_mirror.recovery_sources
+        backup_mirror.recovery_sources = lambda dest: [mirror]
+        try:
+            ids = "USB\\VID_05AC&PID_1261\\000A2700" + fw
+            self.assertEqual(g.classify_usb(ids), "apple-original")  # before: looks fresh
+            g.recover_if_unknown(ids)
+            self.assertEqual(g.classify_usb(ids), "apple-known")  # after: recognised, guide asks
+        finally:
+            backup_mirror.recovery_sources = saved
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -366,6 +366,30 @@ def recover_from_ipod(drive: Path):
         say(f"WARNING: couldn't read {p}: {e}")
 
 
+def backed_up_fwids(dest_dir: Path = None) -> set:
+    """FwId middle words of every backup in originals/ (original or re-identified)."""
+    dest_dir = dest_dir or syscfg6g.ORIGINALS
+    out = set()
+    for p in sorted(dest_dir.iterdir()) if dest_dir.is_dir() else ():
+        try:
+            out.add(syscfg6g.load(p).words("FwId", 3)[1].upper())
+        except (ValueError, OSError):
+            continue
+    return out
+
+
+def recover_if_unknown(ids: str = None):
+    """Before deciding the stage: if no backup here belongs to the connected iPod, fetch the copies kept
+    elsewhere on this PC. Without its own re-identified backup, a changed iPod (own FwId kept) looks
+    like a fresh one and the guide would start over at stage 1."""
+    try:
+        fw = usb_fwid(usb_identity() if ids is None else ids)
+        if fw and fw not in backed_up_fwids():
+            backup_mirror.recover(syscfg6g.ORIGINALS, log=say)
+    except Exception as e:
+        say(f"WARNING: backup check failed ({e})")
+
+
 def find_serial(hint: str = None) -> str:
     """--serial, else the serial worked out from the iPod's USB FwId and the backups, else ask."""
     if not hint:
@@ -513,6 +537,7 @@ def main():
             say(f"USB history saved: {usb_history.snapshot(syscfg6g.ORIGINALS).name}")
         except Exception as e:
             say(f"WARNING: USB history snapshot failed: {e}")
+        recover_if_unknown()
         state = detect(drive)
         say(f"Detected stage: {state}")
         if state == "prepare":
