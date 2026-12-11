@@ -13,3 +13,5 @@ __pycache__/
 *.pyc
 # extra backup folders, one per line (personal)
 mirrors.txt
+# internal QA reports (not part of the tool)
+reports/
