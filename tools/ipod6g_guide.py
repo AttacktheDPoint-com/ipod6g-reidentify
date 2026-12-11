@@ -378,16 +378,17 @@ def backed_up_fwids(dest_dir: Path = None) -> set:
     return out
 
 
-def recover_if_unknown(ids: str = None):
-    """Before deciding the stage: if no backup here belongs to the connected iPod, fetch the copies kept
-    elsewhere on this PC. Without its own re-identified backup, a changed iPod (own FwId kept) looks
-    like a fresh one and the guide would start over at stage 1."""
+def recover_if_unknown(ids: str = None) -> bool:
+    """Called when the iPod looks fresh: if no re-identified (9ZU/9ZS) backup here has its FwId, fetch the
+    copies kept elsewhere on this PC. Without that backup a changed iPod (own FwId kept) looks fresh and
+    the guide would start over at stage 1. True if anything was recovered."""
     try:
         fw = usb_fwid(usb_identity() if ids is None else ids)
-        if fw and fw not in backed_up_fwids():
-            backup_mirror.recover(syscfg6g.ORIGINALS, log=say)
+        if fw and fw not in syscfg6g.patched_fwids():
+            return backup_mirror.recover(syscfg6g.ORIGINALS, log=say) > 0
     except Exception as e:
         say(f"WARNING: backup check failed ({e})")
+    return False
 
 
 def find_serial(hint: str = None) -> str:
@@ -490,6 +491,8 @@ def detect(drive: Path, usb=None):
                 usb = usb_state()
         if usb == "apple-patched":
             return "finish"  # identity changed and Apple firmware running: restored (any syscfgtool/ is a leftover)
+        if usb == "apple-original" and not d.exists() and recover_if_unknown():
+            usb = usb_state()  # its backups were elsewhere on this PC: look again before preparing
         if usb == "apple-original" and not d.exists():
             return "prepare"
         if not d.exists():
@@ -537,7 +540,6 @@ def main():
             say(f"USB history saved: {usb_history.snapshot(syscfg6g.ORIGINALS).name}")
         except Exception as e:
             say(f"WARNING: USB history snapshot failed: {e}")
-        recover_if_unknown()
         state = detect(drive)
         say(f"Detected stage: {state}")
         if state == "prepare":

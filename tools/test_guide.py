@@ -365,7 +365,10 @@ class RecoverBackupsTests(unittest.TestCase):
         self.assertEqual(g.serial_from_backups(self.o.words("FwId", 3)[1].upper()), self.o.serial)
 
 
-class RecoverIfUnknownTests(RecoverBackupsTests):
+class RecoverIfUnknownTests(unittest.TestCase):
+    setUp = RecoverBackupsTests.setUp
+    tearDown = RecoverBackupsTests.tearDown
+
     """A changed iPod whose backups live only in the mirrors is recognised, not treated as fresh."""
     def test_unknown_fwid_triggers_recovery_then_known(self):
         import backup_mirror
@@ -382,6 +385,35 @@ class RecoverIfUnknownTests(RecoverBackupsTests):
             self.assertEqual(g.classify_usb(ids), "apple-known")  # after: recognised, guide asks
         finally:
             backup_mirror.recovery_sources = saved
+
+    def test_original_only_backup_still_recovers(self):
+        """A copy holding only the unit's pre-change backup must still fetch its 9ZU one (QA F2)."""
+        import backup_mirror
+        fw = self.o.words("FwId", 3)[1].upper()
+        self.syscfg6g.ORIGINALS.mkdir()
+        (self.syscfg6g.ORIGINALS / f"{self.o.serial}_20261211-184504_syscfg.bin").write_bytes(bytes(self.o.data))
+        mirror = self.root / "mirror"; mirror.mkdir()
+        flashed = self.syscfg6g.patch(self.o)
+        (mirror / f"{flashed.serial}_20261211-194241_nor-after.bin").write_bytes(bytes(flashed.data))
+        saved = backup_mirror.recovery_sources
+        backup_mirror.recovery_sources = lambda dest: [mirror]
+        try:
+            self.assertTrue(g.recover_if_unknown("USB\\VID_05AC&PID_1261\\000A2700" + fw))
+        finally:
+            backup_mirror.recovery_sources = saved
+
+    def test_fresh_ipod_still_prepares(self):
+        """Nothing to recover for a genuinely fresh unit: detect() still returns prepare (QA F3)."""
+        import backup_mirror
+        saved = backup_mirror.recovery_sources
+        saved_ids = g.usb_identity
+        backup_mirror.recovery_sources = lambda dest: []
+        g.usb_identity = lambda: APPLE_ORIGINAL
+        try:
+            self.assertEqual(g.detect(self.root / "tool", "apple-original"), "prepare")
+        finally:
+            backup_mirror.recovery_sources = saved
+            g.usb_identity = saved_ids
 
 
 if __name__ == "__main__":
