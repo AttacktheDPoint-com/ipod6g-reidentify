@@ -288,7 +288,11 @@ def stage_itunes():
     assets.ensure("ipsw")
     box("STAGE 6 of 6: iTunes restore to 2.0.2",
         "The iPod now has its new identity, but still runs its old firmware. iTunes installs 2.0.2. "
-        "Do it in exactly this order, or iTunes says 'firmware file not compatible'.",
+        "Do it in exactly this order, or iTunes says 'firmware file not compatible'.\n"
+        "The restore wipes the iPod's disk, including the tool's working files in syscfgtool/. That is "
+        "expected: your original identity is already backed up on this PC (originals/, plus "
+        "Documents\\ipod6g-backups and your Dropbox/OneDrive if you have them), and the last step puts a "
+        "copy back on the iPod.",
         ["Open iTunes (12.10.11.2). Eject the iPod in iTunes, keep it plugged in.",
          "Put it in DFU: hold SELECT + MENU about 12 seconds, through the reboot, until the screen stays black.",
          "iTunes offers to download a restore image: ACCEPT. Do not Shift+Restore yet.",
