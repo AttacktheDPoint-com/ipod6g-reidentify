@@ -300,12 +300,54 @@ def stage_itunes():
     ask_enter("Press Enter when the restore has finished and the iPod shows as a drive... ")
 
 
+def backed_up_serials(dest_dir: Path = None) -> list:
+    """Serials of the original-identity backups in originals/ (hints for the serial prompt)."""
+    dest_dir = dest_dir or syscfg6g.ORIGINALS
+    out = set()
+    for p in sorted(dest_dir.iterdir()) if dest_dir.is_dir() else ():
+        try:
+            c = syscfg6g.load(p)
+        except (ValueError, OSError):
+            continue
+        if syscfg6g.is_original(c):
+            out.add(c.serial)
+    return sorted(out)
+
+
+def ask_serial(hint: str = None, ask=input) -> str:
+    """Ask until the serial matches an original backup on this PC. Never exits on bad input; 'q' stops."""
+    serial = (hint or "").strip().upper()
+    while True:
+        if serial:
+            try:
+                syscfg6g.find_backup(serial)
+                return serial
+            except ValueError:
+                say(f"'{serial}' doesn't look like an iPod serial: it should be 11 or 12 letters and digits.")
+            except FileNotFoundError:
+                say(f"No backup of the original identity for '{serial}' is in {syscfg6g.ORIGINALS}.")
+        known = backed_up_serials()
+        if known:
+            say("Backups on this PC are for: " + ", ".join(known) +
+                ". The serial on the back case and the one in Settings > About (ends in 9ZU after the "
+                "change) both work.")
+        else:
+            say(f"No original-identity backups found in {syscfg6g.ORIGINALS}. If they are in "
+                "Documents\\ipod6g-backups or Dropbox/OneDrive, copy them into originals/ and try again.")
+        answer = ask("This iPod's serial (Settings > About, or the back case; q to stop): ").strip().upper()
+        if answer == "Q":
+            sys.exit("Stopped at the serial question. Re-run any time; it picks up where you left off.")
+        if not answer:
+            say("No serial entered. It's needed to copy this iPod's original identity onto its disk.")
+        serial = answer
+
+
 def stage_finish(drive: Path, serial_hint: str, bootloader: str):
     box("FINAL: Install official Rockbox 4.0 and the original identity file",
         "Copies official Rockbox 4.0 and a folder 'ORIGINAL SYSCFG - DO NOT DELETE' (this iPod's original "
         "identity plus a README: do not update to 2.0.4, do not lose this file). Then installs the "
         f"{bootloader} Rockbox bootloader over DFU, so Rockbox 4.0 starts by default.")
-    serial = serial_hint or input("This iPod's serial (Settings > About, or the back case): ").strip().upper()
+    serial = ask_serial(serial_hint)
     add_rockbox.write_original(drive, serial)
     leftover = drive / "syscfgtool"
     if leftover.exists():  # from an earlier run; the restore normally wipes it

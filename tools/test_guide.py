@@ -230,3 +230,50 @@ class RockboxSwapTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AskSerialTests(unittest.TestCase):
+    """Bad or empty serial input re-asks with an explanation; it never ends the guide."""
+    def setUp(self):
+        import syscfg6g
+        self.syscfg6g = syscfg6g
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        root = Path(__file__).resolve().parent.parent
+        o = syscfg6g.load(root / "fixtures" / "syscfg_2original")
+        (d / "orig.bin").write_bytes(bytes(o.data))
+        (d / "flashed.bin").write_bytes(bytes(syscfg6g.patch(o).data))
+        self.serial = o.serial
+        self.saved, syscfg6g.ORIGINALS = syscfg6g.ORIGINALS, d
+        self.said = []
+        self.saved_say, g.say = g.say, self.said.append
+
+    def tearDown(self):
+        self.syscfg6g.ORIGINALS = self.saved
+        g.say = self.saved_say
+        self.tmp.cleanup()
+
+    def feed(self, *answers):
+        it = iter(answers)
+        return lambda prompt: next(it)
+
+    def test_reasks_until_valid(self):
+        patched = self.serial[:-3] + "9ZU"
+        got = g.ask_serial(None, ask=self.feed("", "x!", "ZZ9999ZZYMV", patched.lower()))
+        self.assertEqual(got, patched)
+        text = "\n".join(self.said)
+        self.assertIn("No serial entered", text)
+        self.assertIn("doesn't look like an iPod serial", text)
+        self.assertIn("No backup of the original identity", text)
+        self.assertIn(self.serial, text)  # the backed-up serial is offered as a hint
+
+    def test_good_hint_needs_no_prompt(self):
+        self.assertEqual(g.ask_serial(self.serial, ask=self.feed()), self.serial)
+
+    def test_bad_hint_falls_back_to_prompt(self):
+        self.assertEqual(g.ask_serial("bogus", ask=self.feed(self.serial)), self.serial)
+
+    def test_q_stops_with_message(self):
+        with self.assertRaises(SystemExit) as cm:
+            g.ask_serial(None, ask=self.feed("q"))
+        self.assertIn("Re-run", str(cm.exception))
