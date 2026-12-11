@@ -309,5 +309,59 @@ class SerialFromUsbTests(AskSerialTests):
             g.usb_identity = saved
 
 
+class RecoverBackupsTests(unittest.TestCase):
+    """A fresh copy of the tool refills originals/ from mirrors, sibling copies and the iPod's disk."""
+    def setUp(self):
+        import syscfg6g
+        self.syscfg6g = syscfg6g
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        root = Path(__file__).resolve().parent.parent
+        self.o = syscfg6g.load(root / "fixtures" / "syscfg_2original")
+        self.saved, syscfg6g.ORIGINALS = syscfg6g.ORIGINALS, self.root / "tool" / "originals"
+        (self.root / "tool").mkdir()
+        self.saved_say, g.say = g.say, lambda *_: None
+
+    def tearDown(self):
+        self.syscfg6g.ORIGINALS = self.saved
+        g.say = self.saved_say
+        self.tmp.cleanup()
+
+    def test_recover_copies_missing_never_overwrites(self):
+        import backup_mirror
+        mirror = self.root / "mirror"; mirror.mkdir()
+        name = f"{self.o.serial}_20261211-184504_syscfg.bin"
+        (mirror / name).write_bytes(bytes(self.o.data))
+        (mirror / "notes.txt").write_text("not a backup")
+        (mirror / "usb-history_20261211-155525.txt").write_text("history")
+        dest = self.syscfg6g.ORIGINALS
+        self.assertEqual(backup_mirror.recover(dest, [mirror], log=lambda *_: None), 2)
+        self.assertEqual((dest / name).read_bytes(), bytes(self.o.data))
+        self.assertFalse((dest / "notes.txt").exists())
+        (dest / name).write_bytes(b"different")  # never overwritten
+        self.assertEqual(backup_mirror.recover(dest, [mirror], log=lambda *_: None), 0)
+        self.assertEqual((dest / name).read_bytes(), b"different")
+
+    def test_sibling_tool_copies_are_sources(self):
+        import backup_mirror
+        sib = self.root / "older-download"
+        (sib / "tools").mkdir(parents=True); (sib / "tools" / "ipod6g_guide.py").write_text("")
+        (sib / "originals").mkdir()
+        (self.root / "unrelated" / "originals").mkdir(parents=True)
+        srcs = backup_mirror.recovery_sources(self.syscfg6g.ORIGINALS)
+        self.assertIn(sib / "originals", srcs)
+        self.assertNotIn(self.root / "unrelated" / "originals", srcs)
+
+    def test_ipod_disk_copy_recovered_then_serial_found(self):
+        drive = self.root / "drive"
+        (drive / add_rockbox.ORIG_DIR).mkdir(parents=True)
+        (drive / add_rockbox.ORIG_DIR / "syscfg").write_bytes(bytes(self.o.data))
+        g.recover_from_ipod(drive)
+        g.recover_from_ipod(drive)  # second run: already there, no duplicate
+        files = list(self.syscfg6g.ORIGINALS.iterdir())
+        self.assertEqual(len(files), 1)
+        self.assertEqual(g.serial_from_backups(self.o.words("FwId", 3)[1].upper()), self.o.serial)
+
+
 if __name__ == "__main__":
     unittest.main()

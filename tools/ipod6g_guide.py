@@ -22,6 +22,7 @@ import syscfg6g  # noqa: E402
 import add_rockbox  # noqa: E402
 import assets  # noqa: E402
 import usb_history  # noqa: E402
+import backup_mirror  # noqa: E402
 
 PROJ = HERE.parent
 TOOL_BL = add_rockbox.BOOTLOADERS["syscfgtool"]
@@ -345,6 +346,27 @@ def serial_from_backups(fwid: str, dest_dir: Path = None) -> str:
     return found.pop() if len(found) == 1 else ""
 
 
+def recover_from_ipod(drive: Path):
+    """The iPod's own 'ORIGINAL SYSCFG' copy (from an earlier run) back into originals/ if it isn't there."""
+    p = drive / add_rockbox.ORIG_DIR / "syscfg"
+    try:
+        if not p.is_file():
+            return
+        c = syscfg6g.load(p)
+        if not syscfg6g.is_original(c):
+            return
+        data = bytes(c.data)
+        dest = syscfg6g.ORIGINALS
+        dest.mkdir(exist_ok=True)
+        for f in dest.iterdir():
+            if f.is_file() and f.name.startswith(c.serial[:-3]) and f.read_bytes()[:len(data)] == data:
+                return  # already have it (as syscfg.bin or the start of a NOR dump)
+        out = syscfg6g._backup_bytes(data, f"{c.serial}_{datetime.datetime.now():%Y%m%d-%H%M%S}_ipod-disk_syscfg.bin")
+        say(f"Copied the iPod's own original-identity file into originals/ ({out.name}).")
+    except (ValueError, OSError) as e:
+        say(f"WARNING: couldn't read {p}: {e}")
+
+
 def find_serial(hint: str = None) -> str:
     """--serial, else the serial worked out from the iPod's USB FwId and the backups, else ask."""
     if not hint:
@@ -394,6 +416,7 @@ def stage_finish(drive: Path, serial_hint: str, bootloader: str):
         "Copies official Rockbox 4.0 and a folder 'ORIGINAL SYSCFG - DO NOT DELETE' (this iPod's original "
         "identity plus a README: do not update to 2.0.4, do not lose this file). Then installs the "
         f"{bootloader} Rockbox bootloader over DFU, so Rockbox 4.0 starts by default.")
+    recover_from_ipod(drive)
     serial = find_serial(serial_hint)
     add_rockbox.write_original(drive, serial)
     leftover = drive / "syscfgtool"
@@ -470,6 +493,7 @@ def main():
         if not f.exists():
             sys.exit(f"missing {f}")
     say(f"iPod 6G guide. Log: {LOG}")
+    backup_mirror.recover(syscfg6g.ORIGINALS, log=say)  # fresh copy of the tool: refill originals/
     assets.ensure("rockbox")                 # official Rockbox 4.0: needed from stage 1
     assets.ensure("ipsw", required=False)    # firmware 2.0.2: offered now, asked again at stage 6
     box("START",

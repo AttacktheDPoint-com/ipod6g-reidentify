@@ -12,6 +12,7 @@ A mirror failure only warns: the primary backup has already been written and ver
 import hashlib
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -101,6 +102,54 @@ def mirror_all(src: Path, log=print) -> int:
             n += bool(mirror(p, log=lambda *_: None))
     log(f"{n} files mirrored to {[str(d) for d in locations()]}")
     return n
+
+
+BACKUP_NAME = re.compile(r"^([A-Z0-9]{8,12}_\d{8}-\d{6}|usb-history_\d{8}-\d{6})")
+
+
+def recovery_sources(dest: Path) -> list:
+    """Where earlier backups may be: the mirrors, plus originals/ of other copies of this tool
+    beside this one (e.g. another download on the Desktop)."""
+    srcs = [d for d in locations() if d.is_dir()]
+    tool_root = dest.resolve().parent
+    try:
+        for sib in sorted(tool_root.parent.iterdir()):
+            o = sib / "originals"
+            if sib != tool_root and (sib / "tools" / "ipod6g_guide.py").is_file() and o.is_dir():
+                srcs.append(o)
+    except OSError:
+        pass
+    return srcs
+
+
+def recover(dest: Path, sources=None, log=print) -> int:
+    """Copy backups missing from `dest` back from the mirrors and sibling copies. Never overwrites:
+    a same-named file with different content is left alone and reported. Returns files copied."""
+    try:
+        dest.mkdir(exist_ok=True)
+        n = 0
+        for src in recovery_sources(dest) if sources is None else sources:
+            try:
+                files = sorted(f for f in src.iterdir() if f.is_file() and BACKUP_NAME.match(f.name))
+            except OSError as e:
+                log(f"WARNING: could not read backups in {src}: {e}")
+                continue
+            for f in files:
+                dst = dest / f.name
+                if dst.exists():
+                    if dst.read_bytes() != f.read_bytes():
+                        log(f"WARNING: {f} differs from {dst}; kept both where they are")
+                    continue
+                shutil.copy2(f, dst)
+                if dst.read_bytes() != f.read_bytes():
+                    raise IOError(f"verify mismatch copying {f}")
+                n += 1
+        if n:
+            log(f"Recovered {n} backup file(s) into {dest} from earlier copies on this PC.")
+        return n
+    except Exception as e:  # never stop the guide over a recovery problem
+        log(f"WARNING: backup recovery failed ({e})")
+        return 0
 
 
 if __name__ == "__main__":
