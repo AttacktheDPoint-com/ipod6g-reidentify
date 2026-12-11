@@ -323,14 +323,16 @@ def ask_serial(hint: str = None, ask=input) -> str:
                 syscfg6g.find_backup(serial)
                 return serial
             except ValueError:
-                say(f"'{serial}' doesn't look like an iPod serial: it should be 11 or 12 letters and digits.")
+                say(f"'{serial}' doesn't look like an iPod serial: it should be 8 to 12 letters and digits (11 or 12 on the back case).")
             except FileNotFoundError:
                 say(f"No backup of the original identity for '{serial}' is in {syscfg6g.ORIGINALS}.")
+            except OSError as e:
+                say(f"Couldn't read the backups in {syscfg6g.ORIGINALS}: {e}")
         known = backed_up_serials()
         if known:
             say("Backups on this PC are for: " + ", ".join(known) +
-                ". The serial on the back case and the one in Settings > About (ends in 9ZU after the "
-                "change) both work.")
+                ". The serial on the back case and the one in Settings > About (ends in 9ZU, or 9ZS on a "
+                "white iPod, after the change) both work.")
         else:
             say(f"No original-identity backups found in {syscfg6g.ORIGINALS}. If they are in "
                 "Documents\\ipod6g-backups or Dropbox/OneDrive, copy them into originals/ and try again.")
@@ -490,7 +492,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         print("\nStopped. Re-run any time; it picks up where you left off.")
     except (ValueError, OSError) as e:
         log(f"ERROR {e}")

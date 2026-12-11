@@ -228,8 +228,6 @@ class RockboxSwapTests(unittest.TestCase):
         self.assertFalse(list(self.drive.glob(".rockbox.old-*")))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class AskSerialTests(unittest.TestCase):
@@ -277,3 +275,7 @@ class AskSerialTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             g.ask_serial(None, ask=self.feed("q"))
         self.assertIn("Re-run", str(cm.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
