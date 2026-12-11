@@ -2,14 +2,21 @@
 
 An iPod Classic **6th gen** (2007, 80/160GB) tops out at firmware 1.1.2, which can't address flash mods larger than 128GB. Firmware **2.0.2** can. This project changes the iPod's factory identity (**SysCFG**, stored at offset 0 of its NOR flash) to a 7th-gen identity so iTunes will install 2.0.2. It then installs Rockbox dual-boot.
 
+## TL;DR
+
+- **What it's for:** a 6th-gen iPod Classic with a big flash card (over 128GB). Its own firmware can't use the whole card; firmware 2.0.2 can. iTunes only installs 2.0.2 on a 7th-gen iPod, so this tool makes your iPod say it's a 7th gen.
+- **What you do:** install Python and iTunes 12.10.11.2, plug in ONE iPod, double-click `run_guide.bat`, and do what each box says. You only press keys on the iPod (mostly SELECT + MENU for about 12 seconds) and click Restore in iTunes once.
+- **What you get:** Apple firmware 2.0.2 that sees the whole card, plus Rockbox 4.0. Rockbox starts by default; hold MENU while it starts for the Apple firmware.
+- **Is it safe:** the guide backs up your iPod's original identity before changing anything, to this folder, Documents, Dropbox and OneDrive, and to the iPod itself at the end. A new download of the tool finds those backups by itself. Stopping halfway is fine: run it again and it carries on where it left off.
+- **Two rules:** never update the iPod to 2.0.4 or 2.0.5, and never let Windows format the iPod's small 192MB partition.
+
 It automates [Olsro's manual method](https://github.com/Olsro/reddit-ipod-guides/blob/main/guides/ipod6g-flash-more-recent-firmwares.md). The new SysCFG is byte-identical to his SysCFG Editor v1.2 preset. The tool adds:
 
 - **A guided, resumable console tool** (`run_guide.bat`). Plug in one iPod and follow the boxes. You can stop and re-run at any point, because it works out which stage the iPod is at.
 - **A guarded NOR writer.** This is a small Rockbox bootloader addition (`syscfgtool`). It refuses to write unless the request's CRC matches what's currently in NOR, it only changes the fields the preset changes, the serial stem/HwId/MLBN are unchanged and the rest of sector 0 is blank. It then writes, verifies, retries, and restores the old sector if verification fails.
 - **A rebuilt `mks5lboot.exe` that accepts 2.0.2.** The dual-boot installer shipped with Rockbox and Rockbox Utility predates 2.0.2. On a 2.0.2 iPod it plays one low tone and writes nothing, so the iPod keeps booting Apple's firmware.
 
-> **Risk.** This writes to your iPod's NOR flash. The tool backs up the original SysCFG and the full NOR before writing, and DFU mode is in ROM, so a failed bootloader send can't brick the iPod. Still, you use this at your own risk. **Keep the `originals/` folder the tool creates.** Every backup is also copied automatically to `Documents\ipod6g-backups` and, if you have them, your Dropbox and OneDrive folders (add more folders, one per line, in `mirrors.txt` next to this README). A fresh download of the tool copies those backups back into its `originals/` on start (also from other copies of the tool in the same folder, and from the iPod's own `ORIGINAL SYSCFG` folder), and at the last step it works out the iPod's serial from its Firmware ID, so you don't have to type it. The flash keeps your iPod's own Firmware ID, so even if every backup is lost, `python tools
-econstruct6g.py <iPod drive> <last 3 characters of the serial on the back>` rebuilds the original identity.
+> **Risk.** This writes to your iPod's NOR flash. The tool backs up the original SysCFG and the full NOR before writing, and DFU mode is in ROM, so a failed bootloader send can't brick the iPod. Still, you use this at your own risk. **Keep the `originals/` folder the tool creates.** Every backup is also copied automatically to `Documents\ipod6g-backups` and, if you have them, your Dropbox and OneDrive folders (add more folders, one per line, in `mirrors.txt` next to this README). A fresh download of the tool copies those backups back into its `originals/` on start (also from other copies of the tool in the same folder, and from the iPod's own `ORIGINAL SYSCFG` folder), and at the last step it works out the iPod's serial from its Firmware ID, so you don't have to type it. The flash keeps your iPod's own Firmware ID, so even if every backup is lost, `python tools\reconstruct6g.py <iPod drive> <last 3 characters of the serial on the back>` rebuilds the original identity.
 
 Tested end to end on one 6G (80GB board with a 500GB flash mod): re-identified, restored to 2.0.2 by iTunes with the full 500GB visible, and Rockbox dual-boot installed. A second unit was re-identified by hand with Olsro's method. The full guided flow hasn't yet been run start to finish on a fresh unit; reports are welcome.
 
@@ -22,7 +29,7 @@ Tested end to end on one 6G (80GB board with a 500GB flash mod): re-identified, 
 | Firmware `iPod_35.2.0.2.ipsw` | [Apple](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-6797.20090909.3uTfE/iPod_35.2.0.2.ipsw) | this folder (the guide offers to download it) |
 | Official Rockbox 4.0 `rockbox-ipod6g-4.0.zip` | [rockbox.org](https://download.rockbox.org/release/4.0/rockbox-ipod6g-4.0.zip) | this folder (the guide offers to download it) |
 
-The guide checks both against pinned SHA-256 hashes and offers to download whichever is missing (`python toolsssets.py` does just that step).
+The guide checks both against pinned SHA-256 hashes and offers to download whichever is missing (`python tools\assets.py` does just that step).
 
 Everything else is in this repo: `vendor/mks5lboot-202/mks5lboot.exe`, the official Rockbox bootloader, and the `syscfgtool` bootloaders in `build/`.
 
