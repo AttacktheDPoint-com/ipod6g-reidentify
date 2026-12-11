@@ -282,6 +282,8 @@ class SerialFromUsbTests(AskSerialTests):
     def test_usb_fwid(self):
         self.assertEqual(g.usb_fwid(APPLE_ORIGINAL), "1234A613")
         self.assertEqual(g.usb_fwid(NO_SERIAL + "\n" + ROCKBOX), "")
+        self.assertEqual(g.usb_fwid(APPLE_ORIGINAL + "\n" + APPLE_PATCHED), "")  # two iPods: never guess
+        self.assertEqual(g.usb_fwid(APPLE_ORIGINAL + "\n" + APPLE_ORIGINAL), "1234A613")  # same unit twice
 
     def test_match_by_own_fwid(self):
         o = self.syscfg6g.load(self.syscfg6g.ORIGINALS / "orig.bin")

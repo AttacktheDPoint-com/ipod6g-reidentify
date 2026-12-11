@@ -320,12 +320,11 @@ def backed_up_serials(dest_dir: Path = None) -> list:
 
 
 def usb_fwid(ids: str) -> str:
-    """FwId middle word from the iPod's USB serial (000A2700 + word, Apple firmware), or ''."""
-    for i in ids.split():
-        sn = i.rsplit("\\", 1)[-1].upper()
-        if sn.startswith("000A2700") and len(sn) == 16:
-            return sn[8:]
-    return ""
+    """FwId middle word from the iPod's USB serial (000A2700 + word, Apple firmware), or '' when
+    there is none or more than one iPod reports one (never guess which unit is which)."""
+    words = {sn[8:] for sn in (i.rsplit("\\", 1)[-1].upper() for i in ids.split())
+             if sn.startswith("000A2700") and len(sn) == 16}
+    return words.pop() if len(words) == 1 else ""
 
 
 def serial_from_backups(fwid: str, dest_dir: Path = None) -> str:
@@ -370,13 +369,20 @@ def recover_from_ipod(drive: Path):
 def find_serial(hint: str = None) -> str:
     """--serial, else the serial worked out from the iPod's USB FwId and the backups, else ask."""
     if not hint:
+        auto = ""
         try:
-            auto = serial_from_backups(usb_fwid(usb_identity()))
+            ids = usb_identity()
+            if not usb_fwid(ids) and len({i for i in ids.split() if "\\000A2700" in i.upper()}) > 1:
+                say("More than one iPod is connected, so the tool can't tell which one this is.")
+            else:
+                auto = serial_from_backups(usb_fwid(ids))
+                if not auto and backup_mirror.recover(syscfg6g.ORIGINALS, log=say):
+                    auto = serial_from_backups(usb_fwid(ids))  # its backup was elsewhere on this PC
         except Exception as e:
             say(f"Couldn't work out the serial automatically ({e}).")
-            auto = ""
         if auto:
-            say(f"This iPod is {auto}: its Firmware ID matches the backup of that serial on this PC.")
+            say(f"This iPod is {auto}: its Firmware ID matches the backup of that serial on this PC. "
+                f"(Settings > About now shows {auto[:-3]} followed by 9ZU or 9ZS.)")
             return auto
     return ask_serial(hint)
 
@@ -493,7 +499,8 @@ def main():
         if not f.exists():
             sys.exit(f"missing {f}")
     say(f"iPod 6G guide. Log: {LOG}")
-    backup_mirror.recover(syscfg6g.ORIGINALS, log=say)  # fresh copy of the tool: refill originals/
+    if not backed_up_serials():  # fresh copy of the tool: refill originals/ from the copies on this PC
+        backup_mirror.recover(syscfg6g.ORIGINALS, log=say)
     assets.ensure("rockbox")                 # official Rockbox 4.0: needed from stage 1
     assets.ensure("ipsw", required=False)    # firmware 2.0.2: offered now, asked again at stage 6
     box("START",
