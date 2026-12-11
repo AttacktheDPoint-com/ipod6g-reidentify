@@ -290,7 +290,7 @@ def stage_itunes():
         "The iPod now has its new identity, but still runs its old firmware. iTunes installs 2.0.2. "
         "Do it in exactly this order, or iTunes says 'firmware file not compatible'.",
         ["Open iTunes (12.10.11.2). Eject the iPod in iTunes, keep it plugged in.",
-         "Put it in DFU: hold SELECT + MENU through the reboot, release after ~8 s, screen stays black.",
+         "Put it in DFU: hold SELECT + MENU about 12 seconds, through the reboot, until the screen stays black.",
          "iTunes offers to download a restore image: ACCEPT. Do not Shift+Restore yet.",
          "Wait until the iPod disappears and comes back in iTunes.",
          f"NOW hold Shift and click Restore, pick {IPSW.name}.",
