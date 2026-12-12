@@ -55,6 +55,18 @@ Options: `--bootloader syscfgtool` leaves the syscfgtool bootloader installed (i
 
 **After each syscfgtool step** (identity read, identity write) the iPod shows the result on screen for 5 seconds, green OK or red PROBLEM with the reason, then starts Rockbox. Tones: **three rising beeps = OK**, one long low tone = refused (nothing written), three long low tones = write failed. The iPod's speaker is quiet, so go by the screen and the PC chime.
 
+## Install or remove Rockbox later
+
+Two folders next to this README do just the bootloader part, for an iPod that is already on 2.0.2:
+
+- **`Install Rockbox\Install Rockbox.bat`** puts Rockbox back, e.g. after an iTunes restore (a restore always removes the bootloader; the installer on the Rockbox website refuses 2.0.2). It asks which firmware starts at power-on:
+  - **Rockbox** (official bootloader): hold MENU at power-on, or set the hold switch, for Apple.
+  - **Apple** (official bootloader with the choice inverted, `rockbox-patches/apply_applefirst.py`): hold MENU at power-on, or set the hold switch, for Rockbox. The Apple firmware starts before the disk spins up, so Apple boots stay fast.
+  Run it again to change the choice. `--default apple|rockbox` skips the question.
+- **`Remove Rockbox\Remove Rockbox.bat`** takes the bootloader off (`mks5lboot --bl-uninst ipod6g`), so the iPod always starts Apple 2.0.2. Music, identity and `ORIGINAL SYSCFG` are untouched; `.rockbox` can be renamed out of the way (never deleted).
+
+Each folder has a short `README.txt` for people who only get that folder.
+
 ## Must-knows
 
 - **Never update to 2.0.4 or 2.0.5.** Stay on 2.0.2.

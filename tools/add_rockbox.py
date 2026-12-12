@@ -30,6 +30,8 @@ MKS5L = PROJ / "vendor" / "mks5lboot-202" / "mks5lboot.exe"  # dualboot blob reb
 BOOTLOADERS = {
     "official": PROJ / "vendor" / "ipodpatcher" / "bootloader-ipod6g.ipod",
     "syscfgtool": PROJ / "build" / "bl6g-syscfgtool-real.ipod",
+    # Apple firmware starts by default; MENU or hold starts Rockbox (rockbox-patches/apply_applefirst.py)
+    "apple-first": PROJ / "build" / "bootloader-ipod6g-applefirst.ipod",
 }
 
 

@@ -22,6 +22,20 @@ arm-elf-eabi-nm bootloader.elf | grep -c bootflash_write
 
 RAM-run image for read-only dumps (nothing is installed): `mks5lboot --mkdfu-raw bootloader.bin out.dfu`, then send it from DFU with `mks5lboot --dfusend out.dfu`.
 
+## Apple-first bootloader (`build/bootloader-ipod6g-applefirst.ipod`)
+
+The official 6G bootloader with the start-up choice inverted: the Apple firmware starts by default; MENU at power-on or the hold switch starts Rockbox. SELECT+LEFT / SELECT+PLAY are unchanged. Apple starts early (no disk spin-up) only when HwVr >= 0x130200 (LBA48-capable firmware, as on re-identified units); otherwise the decision goes through stock's LBA48 guard after spin-up.
+
+```
+git checkout -- bootloader/
+python3 /path/to/rockbox-patches/apply_applefirst.py .
+mkdir build-bl6g && cd build-bl6g
+../tools/configure --target=ipod6g --type=b
+make VERSION=3f9b8fcA1-applefirst
+```
+
+The shipped file: sha256 `52dab1506cc06df53942ee42a5d10f1469748b0da97f294fd612284bfe3cc55a`.
+
 ## mks5lboot-202 (`vendor/mks5lboot-202/mks5lboot.exe`)
 
 The same `utils/mks5lboot` from Rockbox, but with its embedded dual-boot installer (`dualboot.c`) regenerated from source. The checked-in blob at `3f9b8fc` was stale: its OF table only covered 1.1.2, 2.0.1, 2.0.4 and 2.0.5.
