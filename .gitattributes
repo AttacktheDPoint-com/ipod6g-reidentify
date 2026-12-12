@@ -1,0 +1,4 @@
+# line endings the kit needs on every OS
+*.sh text eol=lf
+*.command text eol=lf
+*.bat text eol=crlf
