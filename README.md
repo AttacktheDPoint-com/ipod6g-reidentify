@@ -61,7 +61,7 @@ Two folders next to this README do just the bootloader part, for an iPod that is
 
 - **`Install Rockbox\Install Rockbox.bat`** puts Rockbox back, e.g. after an iTunes restore (a restore always removes the bootloader; the installer on the Rockbox website refuses 2.0.2). It asks which firmware starts at power-on:
   - **Rockbox** (official bootloader): hold MENU at power-on, or set the hold switch, for Apple.
-  - **Apple** (official bootloader with the choice inverted, `rockbox-patches/apply_applefirst.py`): hold MENU at power-on, or set the hold switch, for Rockbox. The Apple firmware starts before the disk spins up, so Apple boots stay fast.
+  - **Apple** (Rockbox bootloader built from commit `3f9b8fc`, the same source as the syscfgtool bootloader, with the choice inverted by `rockbox-patches/apply_applefirst.py`): hold MENU at power-on, or set the hold switch, for Rockbox. The Apple firmware starts before the disk spins up, so Apple boots stay fast.
   Run it again to change the choice. `--default apple|rockbox` skips the question.
 - **`Remove Rockbox\Remove Rockbox.bat`** takes the bootloader off (`mks5lboot --bl-uninst ipod6g`), so the iPod always starts Apple 2.0.2. Music, identity and `ORIGINAL SYSCFG` are untouched; `.rockbox` can be renamed out of the way (never deleted).
 

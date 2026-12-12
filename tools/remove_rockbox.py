@@ -42,7 +42,10 @@ def move_rockbox_aside(drive: Path) -> Path:
     src = drive / ".rockbox"
     if not src.exists():
         return None
-    dst = drive / f".rockbox.removed-{time.strftime('%Y%m%d-%H%M%S')}"
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    dst, n = drive / f".rockbox.removed-{stamp}", 1
+    while dst.exists():
+        dst, n = drive / f".rockbox.removed-{stamp}-{n}", n + 1
     try:
         src.rename(dst)
     except OSError as e:
@@ -88,6 +91,7 @@ def main():
         g.say(f"The iPod did not show up on USB within 3 minutes (USB state: {s}).")
         if not g.ask_yes("Is the iPod showing the Apple menu?"):
             sys.exit("Not confirmed. Check the iPod's screen and the log above; run this again to retry.")
+        g.say("The uninstaller was sent successfully, but the restart was not seen on USB (not verified).")
     g.chime()
     g.box("DONE: Rockbox bootloader removed",
           "The iPod starts the Apple firmware every time now; holding MENU or the hold switch no longer "

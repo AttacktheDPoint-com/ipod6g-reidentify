@@ -27,6 +27,14 @@ class WaitUsbTests(unittest.TestCase):
                          "apple-known")
 
 
+class DfuNotRockboxTests(unittest.TestCase):
+    """Real ids from Windows' USB history: the DFU/WTF device must not read as Rockbox."""
+    def test_dfu_ignored(self):
+        for dfu in (r"USB\VID_05AC&PID_1223\87020000000001", r"USB\VID_05AC&PID_1247\87020000000001"):
+            self.assertEqual(inst.ipod_state(dfu), "none", dfu)
+            self.assertEqual(inst.ipod_state(dfu + "\n" + r"USB\VID_05AC&PID_1261\1ABCDEF01"), "rockbox")
+
+
 class DefaultChoiceTests(unittest.TestCase):
     def test_answers(self):
         for answer, want in (("", "rockbox"), ("1", "rockbox"), ("2", "apple"), ("Apple", "apple")):

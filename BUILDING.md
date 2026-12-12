@@ -24,7 +24,7 @@ RAM-run image for read-only dumps (nothing is installed): `mks5lboot --mkdfu-raw
 
 ## Apple-first bootloader (`build/bootloader-ipod6g-applefirst.ipod`)
 
-The official 6G bootloader with the start-up choice inverted: the Apple firmware starts by default; MENU at power-on or the hold switch starts Rockbox. SELECT+LEFT / SELECT+PLAY are unchanged. Apple starts early (no disk spin-up) only when HwVr >= 0x130200 (LBA48-capable firmware, as on re-identified units); otherwise the decision goes through stock's LBA48 guard after spin-up.
+The Rockbox 6G bootloader from commit `3f9b8fc` (newer than the vendored official image: it has stock's LBA48 guard) with the start-up choice inverted: the Apple firmware starts by default; MENU at power-on or the hold switch starts Rockbox. SELECT+LEFT / SELECT+PLAY are unchanged. Apple starts early (no disk spin-up) only when HwVr >= 0x130200 (LBA48-capable firmware, as on re-identified units); otherwise the decision goes through stock's LBA48 guard after spin-up.
 
 Side effect: on a unit with HwVr below 0x130200 and a disk over 128 GiB (2^28 sectors), stock's guard stops a normal power-on at "OF does not support LBA48" (stock shows that only with hold on). Hold MENU or set hold to start Rockbox there. Re-identified units are not affected.
 

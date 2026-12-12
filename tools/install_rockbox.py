@@ -9,7 +9,7 @@ Which firmware starts when the iPod is switched on (asked if --default is not gi
   rockbox : Rockbox starts; hold MENU at power-on, or set the hold switch, for the Apple firmware.
             (the official Rockbox bootloader)
   apple   : the Apple firmware starts; hold MENU at power-on, or set the hold switch, for Rockbox.
-            (the official bootloader with that choice inverted: rockbox-patches/apply_applefirst.py)
+            (Rockbox 3f9b8fc bootloader with that choice inverted: rockbox-patches/apply_applefirst.py)
 
 Use it when the iPod boots straight into the Apple firmware, e.g. after an iTunes restore (a restore
 always removes the Rockbox bootloader). The stock Rockbox installer refuses firmware 2.0.2; this uses
@@ -35,9 +35,20 @@ import ipod6g_guide as g  # noqa: E402
 ROCKBOX_STATES = ("rockbox", "rockbox-nodrive")
 
 
+# The iPod in DFU / WTF mode (seen in Windows' USB history as PID_1223 / PID_1247, serial 87020000000001).
+# classify_usb() would call that serial "rockbox", so a poll right after a DFU send could pass falsely.
+DFU_PIDS = ("&PID_1223", "&PID_1247")
+
+
+def ipod_state(ids: str = None) -> str:
+    """classify_usb() of the iPod's USB ids, ignoring the DFU/WTF device."""
+    ids = g.usb_identity() if ids is None else ids
+    return g.classify_usb("\n".join(i for i in ids.split() if not any(p in i.upper() for p in DFU_PIDS)))
+
+
 def wait_usb(want, timeout=120, state=None, poll=2.0) -> str:
     """Poll the iPod's USB identity until it is one of `want`; returns the last state seen."""
-    state = state or g.usb_state
+    state = state or ipod_state
     t0, s = time.time(), ""
     while True:
         s = state()
@@ -48,9 +59,18 @@ def wait_usb(want, timeout=120, state=None, poll=2.0) -> str:
 
 def put_back_original(drive: Path, serial_hint: str = None):
     """Original-identity folder on the iPod: keep it if present, else write it from this PC's backup."""
-    if (drive / add_rockbox.ORIG_DIR / "syscfg").is_file():
-        g.recover_from_ipod(drive)  # the iPod's own copy into originals/ if this PC lacks it
-        g.say(f"'{add_rockbox.ORIG_DIR}' is already on the iPod; left as it is.")
+    existing = drive / add_rockbox.ORIG_DIR / "syscfg"
+    if existing.is_file():
+        try:
+            ok = syscfg6g.is_original(syscfg6g.load(existing))
+        except (ValueError, OSError):
+            ok = False
+        if ok:
+            g.recover_from_ipod(drive)  # the iPod's own copy into originals/ if this PC lacks it
+            g.say(f"'{add_rockbox.ORIG_DIR}' is already on the iPod; left as it is.")
+        else:
+            g.say(f"WARNING: {existing} is not a readable original identity. It is left as it is (not "
+                  "overwritten); keep your PC backups (originals/). Rockbox still installs.")
         return
     if not serial_hint and not g.backed_up_serials():
         g.say(f"No original-identity backup on this PC, so '{add_rockbox.ORIG_DIR}' is not written. "
@@ -63,7 +83,10 @@ def put_back_original(drive: Path, serial_hint: str = None):
     except SystemExit:  # 'q' at the serial question
         g.say(f"Skipped '{add_rockbox.ORIG_DIR}'. Rockbox still installs.")
         return
-    add_rockbox.write_original(drive, serial)
+    try:
+        add_rockbox.write_original(drive, serial)
+    except SystemExit as e:  # e.g. a differing file already there: never overwritten
+        g.say(f"WARNING: '{add_rockbox.ORIG_DIR}' not written ({e}). Rockbox still installs.")
 
 
 # --default -> bootloader image. Apple-first is kept out of add_rockbox.BOOTLOADERS on purpose: the guide's
