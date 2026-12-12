@@ -55,17 +55,17 @@ Options: `--bootloader syscfgtool` leaves the syscfgtool bootloader installed (i
 
 **After each syscfgtool step** (identity read, identity write) the iPod shows the result on screen for 5 seconds, green OK or red PROBLEM with the reason, then starts Rockbox. Tones: **three rising beeps = OK**, one long low tone = refused (nothing written), three long low tones = write failed. The iPod's speaker is quiet, so go by the screen and the PC chime.
 
-## Install or remove Rockbox later
+## Install, switch or remove Rockbox later: `iPod Rockbox Tools/`
 
-Two folders next to this README do just the bootloader part, for an iPod that is already on 2.0.2:
+A self-contained folder that works on **Windows, macOS (12+) and Linux (x86-64, ARM64)**, with no Python needed. The guide's final step and `tools\install_rockbox.py` copy it onto the iPod, so it travels with the iPod. Run it from there (`Rockbox Tools.bat`, `Rockbox Tools.command`, or `sh rockbox-tools.sh`). It copies itself to the computer's temp folder first, because the iPod's drive disappears in DFU mode. Choices:
 
-- **`Install Rockbox\Install Rockbox.bat`** puts Rockbox back, e.g. after an iTunes restore (a restore always removes the bootloader; the installer on the Rockbox website refuses 2.0.2). It asks which firmware starts at power-on:
-  - **Rockbox** (official bootloader): hold MENU at power-on, or set the hold switch, for Apple.
-  - **Apple** (Rockbox bootloader built from commit `3f9b8fc`, the same source as the syscfgtool bootloader, with the choice inverted by `rockbox-patches/apply_applefirst.py`): hold MENU at power-on, or set the hold switch, for Rockbox. The Apple firmware starts before the disk spins up, so Apple boots stay fast.
-  Run it again to change the choice. `--default apple|rockbox` skips the question.
-- **`Remove Rockbox\Remove Rockbox.bat`** takes the bootloader off (`mks5lboot --bl-uninst ipod6g`), so the iPod always starts Apple 2.0.2. Music, identity and `ORIGINAL SYSCFG` are untouched; `.rockbox` can be renamed out of the way (never deleted).
+1. **Install, Rockbox first** (official bootloader): hold MENU at power-on, or set hold, for Apple.
+2. **Install, Apple first** (Rockbox bootloader built from commit `3f9b8fc`, the same source as the syscfgtool bootloader, with the choice inverted by `rockbox-patches/apply_applefirst.py`): hold MENU at power-on, or set hold, for Rockbox. Apple starts before the disk spins up. On an iPod that is *not* re-identified, with a disk over 128 GiB, a normal power-on stops at "OF does not support LBA48" (BUILDING.md).
+3. **Remove** (`mks5lboot --bl-uninst ipod6g`): the iPod always starts Apple 2.0.2. Music, identity and `ORIGINAL SYSCFG` are untouched.
 
-Each folder has a short `README.txt`. The folders only work inside this repo: the `.bat` files use `tools\`, `vendor\` and `build\` next to them.
+An iTunes restore erases the iPod's disk, the kit included. Use the repo's copy after a restore. The mks5lboot builds for macOS and Linux come from CI (`.github/workflows/mks5lboot.yml`), and each one makes DFU images byte-identical to the Windows exe's.
+
+`tools\install_rockbox.py` is the full Windows setup: Rockbox 4.0 files, `ORIGINAL SYSCFG`, the kit, then the bootloader (asks Rockbox or Apple first). `tools\remove_rockbox.py` is the Windows remover with a USB check.
 
 ## Must-knows
 
@@ -86,6 +86,8 @@ Each folder has a short `README.txt`. The folders only work inside this repo: th
 - `rockbox-patches/`: the `syscfgtool` bootloader addition (`apply_hook.py` installs it into a Rockbox checkout). `syscfgvalid.c` holds the pure validation logic and is host-tested.
 - `build/`: prebuilt bootloaders. `-real` has the write path. `-dryrun` and `-dryrun-RAM.dfu` contain no write code (run them with `mks5lboot --dfusend` for a read-only NOR dump with nothing installed).
 - `vendor/`: `mks5lboot-202` and the official Rockbox 6G bootloader (see `vendor/README.md`).
+- `iPod Rockbox Tools/`: the portable install/switch/remove kit (above). `tools/rockbox_kit.py` copies it to an iPod; `tools/install_rockbox.py` / `tools/remove_rockbox.py` are the Windows Python versions.
+- `build/bootloader-ipod6g-applefirst.ipod`: the Apple-first bootloader (`rockbox-patches/apply_applefirst.py`).
 - `fixtures/`: synthetic, anonymized SysCFG/NOR images for the tests.
 - `docs/spec-automation.md`: design, safety contract and the development lab log. `BUILDING.md`: how to rebuild the binaries.
 

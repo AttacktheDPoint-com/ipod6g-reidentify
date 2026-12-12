@@ -1,0 +1,13 @@
+The programs in bin/ and the bootloaders in bootloaders/ are from Rockbox (https://www.rockbox.org)
+and are free software under the GNU General Public License, version 2 or later.
+
+Source:
+  Rockbox: https://git.rockbox.org/cgit/rockbox.git  (commit 3f9b8fc99751475a6c98fcb5d4825e52f7af014e)
+  Changes and build instructions: https://github.com/AttacktheDPoint-com/ipod6g-reidentify
+    - BUILDING.md (how each file is built)
+    - vendor/mks5lboot-202/dualboot-generated.c (the rebuilt dual-boot installer)
+    - rockbox-patches/apply_applefirst.py (the Apple-first change)
+    - .github/workflows/mks5lboot.yml (macOS and Linux builds)
+
+The scripts (Rockbox Tools.bat, rockbox-tools.sh, Rockbox Tools.command) are part of
+ipod6g-reidentify; see its LICENSE.

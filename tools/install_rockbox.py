@@ -1,6 +1,6 @@
 """Put the Rockbox bootloader (back) on an iPod Classic 6G running Apple firmware 2.0.2.
 
-  python tools\\install_rockbox.py                      # or double-click "Install Rockbox\\Install Rockbox.bat"
+  python tools\\install_rockbox.py                      # full Windows setup (also copies "iPod Rockbox Tools" to the iPod)
   python tools\\install_rockbox.py --serial AB1234CD9ZU  # skip the serial question
   python tools\\install_rockbox.py --skip-copy           # bootloader only, leave the iPod's disk alone
   python tools\\install_rockbox.py --default apple       # don't ask which firmware starts by default
@@ -31,6 +31,7 @@ import assets  # noqa: E402
 import backup_mirror  # noqa: E402
 import syscfg6g  # noqa: E402
 import ipod6g_guide as g  # noqa: E402
+import rockbox_kit  # noqa: E402
 
 ROCKBOX_STATES = ("rockbox", "rockbox-nodrive")
 
@@ -138,6 +139,10 @@ def main():
         drive = g.wait_drive("for Rockbox's files")
         put_back_original(drive, a.serial)
         add_rockbox.ensure_rockbox(drive)
+        try:
+            rockbox_kit.copy_kit(drive, log=g.say)
+        except OSError as e:
+            g.say(f"WARNING: couldn't copy 'iPod Rockbox Tools' to the iPod ({e}). Rockbox still installs.")
 
     g.install_bootloader(bl, f"{default} starts by default")
     if default == "apple":
@@ -158,7 +163,7 @@ def main():
                   "Hold MENU while switching on, or set the hold switch, to start the Apple firmware."])
         g.box("DONE: Rockbox installed", "", steps +
               ["Do NOT update the Apple firmware to 2.0.4 in iTunes.",
-               "To change the default, run Install Rockbox again. To take Rockbox off: Remove Rockbox."])
+               "To change the default or take Rockbox off: run 'iPod Rockbox Tools' on the iPod (Windows, Mac, Linux)."])
         if s == "rockbox-nodrive":
             g.say(g.NODRIVE_HINT)
         return

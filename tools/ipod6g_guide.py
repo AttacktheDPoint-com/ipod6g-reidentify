@@ -23,6 +23,7 @@ import add_rockbox  # noqa: E402
 import assets  # noqa: E402
 import usb_history  # noqa: E402
 import backup_mirror  # noqa: E402
+import rockbox_kit  # noqa: E402
 
 PROJ = HERE.parent
 TOOL_BL = add_rockbox.BOOTLOADERS["syscfgtool"]
@@ -456,6 +457,10 @@ def stage_finish(drive: Path, serial_hint: str, bootloader: str):
         leftover.rename(old)
         say(f"Moved a leftover {leftover.name} folder aside -> {old.name}")
     add_rockbox.ensure_rockbox(drive)
+    try:  # install/switch/remove tools that travel with the iPod (Windows, Mac, Linux)
+        rockbox_kit.copy_kit(drive, log=say)
+    except OSError as e:
+        say(f"WARNING: couldn't copy 'iPod Rockbox Tools' to the iPod ({e}); not needed for this step.")
     install_bootloader(add_rockbox.BOOTLOADERS[bootloader], f"{bootloader}, final")
     box("Check it booted",
         "After the beeps the iPod reboots by itself into Rockbox 4.0 (the Rockbox logo, then its main menu).")

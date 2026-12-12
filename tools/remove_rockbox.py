@@ -1,6 +1,6 @@
 """Take the Rockbox bootloader off an iPod Classic 6G, so it always starts the Apple firmware.
 
-  python tools\\remove_rockbox.py          # or double-click "Remove Rockbox\\Remove Rockbox.bat"
+  python tools\\remove_rockbox.py          # Windows; "iPod Rockbox Tools" option 3 does the same anywhere
   python tools\\remove_rockbox.py --yes    # don't ask for confirmation
 
 Works for either start-up choice (Rockbox first or Apple first). Over DFU (in the chip's ROM: a
@@ -64,7 +64,7 @@ def main():
     g.box("Remove Rockbox",
           "Takes the Rockbox bootloader off the iPod, so it always starts the Apple firmware. "
           "Your music, firmware 2.0.2, the iPod's identity and the 'ORIGINAL SYSCFG' folder stay as they are. "
-          "To get Rockbox back later, run Install Rockbox.")
+          "To get Rockbox back later: 'iPod Rockbox Tools' option 1 or 2, or tools\\install_rockbox.py.")
     if not a.yes and not g.ask_yes("Remove the Rockbox bootloader from this iPod?"):
         sys.exit("Nothing changed.")
 
@@ -97,7 +97,7 @@ def main():
           "The iPod starts the Apple firmware every time now; holding MENU or the hold switch no longer "
           "starts Rockbox.",
           ["Do NOT update the Apple firmware to 2.0.4 in iTunes.",
-           "To get Rockbox back: Install Rockbox."])
+           "To get Rockbox back: 'iPod Rockbox Tools' option 1 or 2."])
 
     if g.ask_yes("Also rename Rockbox's files on the iPod out of the way (not deleted)?"):
         g.box("Connect the iPod as a drive", "",

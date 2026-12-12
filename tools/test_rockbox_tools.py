@@ -10,6 +10,7 @@ from unittest import mock
 import add_rockbox
 import install_rockbox as inst
 import remove_rockbox as rem
+import rockbox_kit as kit
 
 PATCHES = Path(__file__).resolve().parent.parent / "rockbox-patches"
 sys.path.insert(0, str(PATCHES))
@@ -112,6 +113,59 @@ class RemoveTests(unittest.TestCase):
             self.assertFalse((d / ".rockbox").exists())
             self.assertTrue(moved.name.startswith(".rockbox.removed-"))
             self.assertEqual((moved / "rockbox.ipod").read_bytes(), b"rb")
+
+
+class KitTests(unittest.TestCase):
+    """iPod Rockbox Tools: what it ships must be exactly the repo's verified files."""
+    K = kit.KIT
+
+    def test_binaries_are_the_verified_ones(self):
+        same = ((self.K / "bin" / "mks5lboot.exe", add_rockbox.MKS5L),
+                (self.K / "bootloaders" / "rockbox-first.ipod", add_rockbox.BOOTLOADERS["official"]),
+                (self.K / "bootloaders" / "apple-first.ipod", inst.DEFAULTS["apple"]))
+        for a, b in same:
+            self.assertEqual(a.read_bytes(), b.read_bytes(), a.name)
+        for name in ("mks5lboot-macos", "mks5lboot-linux-x86_64", "mks5lboot-linux-arm64"):
+            self.assertGreater((self.K / "bin" / name).stat().st_size, 10000, name)
+
+    def test_script_names_and_paths_match(self):
+        bat = (self.K / "Rockbox Tools.bat").read_text()
+        sh = (self.K / "rockbox-tools.sh").read_text()
+        for rel in ("bin\\mks5lboot.exe", "bootloaders\\rockbox-first.ipod", "bootloaders\\apple-first.ipod",
+                    "Rockbox Tools.bat"):
+            self.assertIn(rel, bat)
+        for rel in ("bin/mks5lboot-macos", "bin/mks5lboot-linux-x86_64", "bin/mks5lboot-linux-arm64",
+                    "bootloaders/rockbox-first.ipod", "bootloaders/apple-first.ipod", "rockbox-tools.sh"):
+            self.assertIn(rel, sh)
+        self.assertIn("rockbox-tools.sh", (self.K / "Rockbox Tools.command").read_text())
+
+    def test_line_endings(self):
+        """cmd's goto can miss labels in LF-only .bat files; sh fails on CRLF."""
+        bat = (self.K / "Rockbox Tools.bat").read_bytes()
+        self.assertEqual(bat.count(b"\n"), bat.count(b"\r\n"))
+        for name in ("rockbox-tools.sh", "Rockbox Tools.command"):
+            self.assertNotIn(b"\r", (self.K / name).read_bytes(), name)
+
+    def test_copy_kit_verifies_and_skips_logs(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, drive = Path(d) / "kit", Path(d) / "drive"
+            (src / "bin").mkdir(parents=True)
+            drive.mkdir()
+            (src / "a.txt").write_bytes(b"a")
+            (src / "bin" / "b").write_bytes(b"b")
+            (src / "last-run.log").write_bytes(b"x")
+            dest = kit.copy_kit(drive, kit=src, log=lambda _: None)
+            self.assertEqual((dest / "bin" / "b").read_bytes(), b"b")
+            self.assertFalse((dest / "last-run.log").exists())
+            (dest / "mine.txt").write_bytes(b"keep")
+            kit.copy_kit(drive, kit=src, log=lambda _: None)
+            self.assertEqual((dest / "mine.txt").read_bytes(), b"keep")
+
+    def test_real_kit_lists_everything(self):
+        names = {p.relative_to(self.K).as_posix() for p in kit.kit_files()}
+        for want in ("Rockbox Tools.bat", "rockbox-tools.sh", "Rockbox Tools.command", "README.txt",
+                     "COPYING.txt", "bin/mks5lboot.exe", "bin/mks5lboot-macos", "bootloaders/apple-first.ipod"):
+            self.assertIn(want, names)
 
 
 SYNTH = ("#include \"norboot-target.h\"\n/* x SYSCFG_TAG_HWVR */\n"
