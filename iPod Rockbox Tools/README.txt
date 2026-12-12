@@ -22,6 +22,8 @@ THE CHOICES
       Hold MENU while switching on, or set the hold switch, to start the Apple firmware.
   2 = Install Rockbox, Apple firmware starts by default.
       Hold MENU while switching on, or set the hold switch, to start Rockbox.
+      For re-identified iPods (firmware 2.0.2). On an iPod that is NOT re-identified and has a
+      disk over 128 GB, a normal power-on stops at "OF does not support LBA48"; use choice 1 there.
   3 = Remove Rockbox. The iPod always starts the Apple firmware.
   Run it again any time to change your choice.
 
@@ -34,7 +36,7 @@ WHAT HAPPENS
 
 GOOD TO KNOW
   - Rockbox's own files are the .rockbox folder on the iPod. Installing the bootloader needs
-    them there (the tool warns if they are missing). Removing Rockbox leaves them; they are harmless.
+    them there (when started from the iPod, the tool warns if they are missing). Removing Rockbox leaves them; they are harmless.
   - An iTunes RESTORE erases the iPod's disk, including this folder, and removes the bootloader.
     Keep a copy of this folder on your computer for that case.
   - Do NOT update the Apple firmware to 2.0.4 in iTunes. Stay on 2.0.2.

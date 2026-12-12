@@ -7,11 +7,11 @@ set -u
 if [ "${1:-}" != "--from-temp" ]; then
     # The iPod's drive disappears in DFU mode, and sh reads a running script from disk as it goes.
     # So copy the tools to the temp folder and carry on there (exec: this copy never comes back).
+    # A fresh private folder (mktemp -d: mode 700): on Linux the binary later runs under sudo, so it
+    # must not come from a shared, predictable /tmp path another user could fill first.
     KIT=$(cd "$(dirname "$0")" && pwd)
-    T="${TMPDIR:-/tmp}"; T="${T%/}/ipod-rockbox-tools"
-    if [ "$KIT" != "$T" ]; then
-        mkdir -p "$T" && cp -R "$KIT/." "$T/" || { echo "Could not copy the tools to $T"; exit 1; }
-    fi
+    T=$(mktemp -d "${TMPDIR:-/tmp}/ipod-rockbox-tools.XXXXXX") || { echo "Could not make a temp folder"; exit 1; }
+    cp -R "$KIT/." "$T/" || { echo "Could not copy the tools to $T"; exit 1; }
     cd "$T" || exit 1
     exec sh "$T/rockbox-tools.sh" --from-temp "$KIT"
 fi
@@ -121,7 +121,8 @@ if [ "$MODE" = remove ]; then
 else
     $SUDO "$MK" --bl-inst "$BL" >"$LOG" 2>&1
 fi
-if ! grep -q "sent successfully" "$LOG"; then
+RC=$?
+if [ "$RC" -ne 0 ] || ! grep -q "sent successfully" "$LOG"; then
     echo
     echo " FAILED, nothing changed. mks5lboot said:"
     cat "$LOG"

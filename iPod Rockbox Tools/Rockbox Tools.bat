@@ -26,7 +26,7 @@ cd /d "%~dp0"
 set "MK=%~dp0bin\mks5lboot.exe"
 set "LOG=%~dp0last-run.log"
 set "IPOD="
-if exist "%~2\iPod_Control\" set "IPOD=%~2"
+if not "%~2"=="" if exist "%~2\iPod_Control\" set "IPOD=%~2"
 echo.
 echo  iPod Rockbox Tools (iPod Classic 6G)
 echo  ====================================
@@ -98,10 +98,13 @@ goto waitdfu
 echo  DFU found. Sending ...
 if "%MODE%"=="remove" goto send_remove
 "%MK%" --bl-inst "%BL%" >"%LOG%" 2>&1
+set "RC=%ERRORLEVEL%"
 goto sent
 :send_remove
 "%MK%" --bl-uninst ipod6g >"%LOG%" 2>&1
+set "RC=%ERRORLEVEL%"
 :sent
+if not "%RC%"=="0" goto failed
 "%S%\find.exe" "sent successfully" "%LOG%" >nul
 if errorlevel 1 goto failed
 echo.

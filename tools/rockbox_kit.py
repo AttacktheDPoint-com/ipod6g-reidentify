@@ -3,16 +3,17 @@ onto the iPod's drive, so the tools travel with the iPod.
 
   python tools\\rockbox_kit.py G:\\
 """
+import os
 import sys
 from pathlib import Path
 
 PROJ = Path(__file__).resolve().parent.parent
 KIT = PROJ / "iPod Rockbox Tools"
-SKIP_SUFFIXES = (".log",)  # last-run.log only ever exists in the temp copy
+SKIP_NAMES = ("last-run.log",)  # only ever exists in the temp copy
 
 
 def kit_files(kit: Path = KIT):
-    return sorted(p for p in kit.rglob("*") if p.is_file() and p.suffix.lower() not in SKIP_SUFFIXES)
+    return sorted(p for p in kit.rglob("*") if p.is_file() and p.name not in SKIP_NAMES)
 
 
 def copy_kit(drive: Path, kit: Path = KIT, log=print) -> Path:
@@ -28,9 +29,11 @@ def copy_kit(drive: Path, kit: Path = KIT, log=print) -> Path:
         if out.is_file() and out.read_bytes() == data:
             continue
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(data)
-        if out.read_bytes() != data:
-            raise OSError(f"verify failed: {out}")
+        tmp = out.with_name(out.name + ".partial")
+        tmp.write_bytes(data)
+        if tmp.read_bytes() != data:
+            raise OSError(f"verify failed: {tmp}")
+        os.replace(tmp, out)  # a half-written file never takes the real name
     log(f"'{kit.name}' ({len(files)} files) -> {dest}")
     return dest
 
@@ -38,4 +41,5 @@ def copy_kit(drive: Path, kit: Path = KIT, log=print) -> Path:
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    copy_kit(Path(sys.argv[1]))
+    d = sys.argv[1]
+    copy_kit(Path(d + "\\" if len(d) == 2 and d[1] == ":" else d))  # 'G:' alone means G's current dir

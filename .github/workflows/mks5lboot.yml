@@ -10,6 +10,8 @@ on:
     paths:
       - .github/workflows/mks5lboot.yml
       - vendor/mks5lboot-202/**
+      - .github/mks5lboot-dfu-sha256.txt
+      - build/bootloader-ipod6g-applefirst.ipod
 
 env:
   ROCKBOX_SHA: 3f9b8fc99751475a6c98fcb5d4825e52f7af014e
@@ -51,13 +53,20 @@ jobs:
         working-directory: rockbox/utils/mks5lboot
         run: |
           for a in arm64 x86_64; do
-            make CC=clang ARCHFLAGS="-arch $a" BUILD_DIR="$PWD/build-$a" APPVERSION="$APPVERSION"
+            # ARCHFLAGS reaches the link step (libtools' GCCFLAGS min-version does not), so the
+            # binary's minimum macOS is set here: 12.0, the first with kIOMainPortDefault.
+            make CC=clang ARCHFLAGS="-arch $a -mmacosx-version-min=12.0" BUILD_DIR="$PWD/build-$a" APPVERSION="$APPVERSION"
             mv mks5lboot "mks5lboot-$a"
             rm -f libmks5lboot.a
           done
           lipo -create -output "${{ matrix.name }}" mks5lboot-arm64 mks5lboot-x86_64
           lipo -info "${{ matrix.name }}"
           otool -L "${{ matrix.name }}"
+          for a in arm64 x86_64; do
+            v=$(otool -arch "$a" -l "${{ matrix.name }}" | awk '/LC_BUILD_VERSION/ {f=1} f && /minos/ {print $2; exit}')
+            echo "$a minos $v"; test "$v" = "12.0"
+          done
+          ! otool -L "${{ matrix.name }}" | grep -v -e '/usr/lib/' -e '/System/Library/' -e ':$'
 
       - name: Build (Linux, fully static with musl; libusb without udev)
         if: runner.os == 'Linux'
@@ -76,7 +85,7 @@ jobs:
           (cd libusb-1.0.27 && CC=musl-gcc ./configure -q --prefix="$P" --disable-udev --enable-static --disable-shared && make -s -j4 install)
           make CC="musl-gcc -I$P/include" LDFLAGS="-static -L$P/lib" APPVERSION="$APPVERSION"
           strip -o "${{ matrix.name }}" mks5lboot
-          file "${{ matrix.name }}"
+          file "${{ matrix.name }}" | tee /dev/stderr | grep -q "statically linked"
 
       - name: Check DFU images match the Windows exe
         working-directory: rockbox/utils/mks5lboot
