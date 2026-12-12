@@ -1,2 +1,2 @@
 d7da5d2f0ba69d899e7fab9602e7a49b95ecbf84b1525975d50cf5d644d5350b  uninstall ipod6g (mks5lboot --mkdfu-uninst ipod6g)
-177e6d8f8905c65a8484cb701ee7b88cf27612c83d99fd52f028907c0d91e31b  install build/bootloader-ipod6g-applefirst.ipod (mks5lboot --mkdfu-inst)
+b059f206e8b38acbbe65ae4a537a843d2d41e29ecbdfa3c4cf7c61ee218e1ad7  install build/bootloader-ipod6g-applefirst.ipod (mks5lboot --mkdfu-inst)

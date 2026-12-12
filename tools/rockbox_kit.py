@@ -34,6 +34,7 @@ def copy_kit(drive: Path, kit: Path = KIT, log=print) -> Path:
         if tmp.read_bytes() != data:
             raise OSError(f"verify failed: {tmp}")
         os.replace(tmp, out)  # a half-written file never takes the real name
+    (dest / "logs").mkdir(exist_ok=True)  # boot.log (Apple-first bootloader) and pc.log land here
     log(f"'{kit.name}' ({len(files)} files) -> {dest}")
     return dest
 

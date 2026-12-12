@@ -25,6 +25,10 @@ exit /b 1
 cd /d "%~dp0"
 set "MK=%~dp0bin\mks5lboot.exe"
 set "LOG=%~dp0last-run.log"
+rem Run log. The iPod's drive is gone after DFU, so each run writes to PENDING on this PC and
+rem PENDING is added to the iPod's logs\pc.log at the start of the next run from the iPod.
+set "PENDING=%TEMP%\ipod-rockbox-tools-pending.log"
+>>"%PENDING%" echo %DATE% %TIME% start on %COMPUTERNAME% (Windows), from %~2
 set "IPOD="
 if not "%~2"=="" if exist "%~2\iPod_Control\" set "IPOD=%~2"
 echo.
@@ -68,7 +72,11 @@ echo.
 echo  Make sure Rockbox 4.0 (the .rockbox folder) is on the iPod's drive.
 
 :dfu
+>>"%PENDING%" echo %DATE% %TIME% chose %MODE%
 if not defined IPOD goto itunes
+if not exist "%IPOD%\iPod Rockbox Tools\logs\" mkdir "%IPOD%\iPod Rockbox Tools\logs" 2>nul
+type "%PENDING%" >>"%IPOD%\iPod Rockbox Tools\logs\pc.log" 2>nul
+if not errorlevel 1 type nul >"%PENDING%"
 echo.
 echo  Ejecting the iPod drive %IPOD% ...
 "%S%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "(New-Object -ComObject Shell.Application).Namespace(17).ParseName('%IPOD%\').InvokeVerb('Eject')" >nul 2>nul
@@ -107,6 +115,8 @@ set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" goto failed
 "%S%\find.exe" "sent successfully" "%LOG%" >nul
 if errorlevel 1 goto failed
+>>"%PENDING%" echo %DATE% %TIME% %MODE%: sent OK
+>>"%PENDING%" type "%LOG%"
 echo.
 echo  Sent. LISTEN: a double beep = done (then the iPod restarts by itself).
 echo  A single low tone = refused, nothing changed.
@@ -120,12 +130,15 @@ echo  Do NOT update the Apple firmware to 2.0.4 in iTunes.
 goto end
 
 :nodfu
+>>"%PENDING%" echo %DATE% %TIME% %MODE%: no DFU device within 5 minutes, nothing sent
 echo.
 echo  No iPod in DFU mode within 5 minutes. Nothing changed. Run this again to retry.
 echo  (iTunes must be installed: its driver is what talks to DFU mode.)
 goto end
 
 :failed
+>>"%PENDING%" echo %DATE% %TIME% %MODE%: FAILED (exit %RC%)
+>>"%PENDING%" type "%LOG%"
 echo.
 echo  FAILED, nothing changed. mks5lboot said:
 type "%LOG%"

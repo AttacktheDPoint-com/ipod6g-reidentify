@@ -19,6 +19,11 @@ fi
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=${2:-}
 LOG="$HERE/last-run.log"
+# Run log. The iPod's drive is gone after DFU, so each run writes to PENDING (home folder: the temp
+# copies are private per run) and PENDING goes to the iPod's logs/pc.log at the next run from the iPod.
+PENDING="$HOME/.ipod-rockbox-tools-pending.log"
+plog() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$PENDING" 2>/dev/null; }
+plog "start on $(hostname 2>/dev/null) ($(uname -s) $(uname -m)), from ${SRC:-?}"
 IPOD=""
 [ -n "$SRC" ] && [ -d "$SRC/../iPod_Control" ] && IPOD=$(cd "$SRC/.." && pwd)
 
@@ -76,6 +81,12 @@ if [ "$MODE" != remove ]; then
     fi
 fi
 
+plog "chose $MODE"
+if [ -n "$IPOD" ]; then
+    mkdir -p "$IPOD/iPod Rockbox Tools/logs" 2>/dev/null
+    cat "$PENDING" >>"$IPOD/iPod Rockbox Tools/logs/pc.log" 2>/dev/null && : >"$PENDING"
+fi
+
 if [ -n "$SUDO" ]; then
     echo
     echo " USB access to DFU mode needs administrator rights; sudo may ask for your password."
@@ -110,6 +121,7 @@ until $SUDO "$MK" --dfuscan 2>&1 | grep -q "DFU device state"; do
     if [ "$n" -ge 150 ]; then
         echo
         echo " No iPod in DFU mode within 5 minutes. Nothing changed. Run this again to retry."
+        plog "$MODE: no DFU device within 5 minutes, nothing sent"
         exit 1
     fi
     sleep 2
@@ -126,9 +138,11 @@ if [ "$RC" -ne 0 ] || ! grep -q "sent successfully" "$LOG"; then
     echo
     echo " FAILED, nothing changed. mks5lboot said:"
     cat "$LOG"
+    plog "$MODE: FAILED (exit $RC)"; cat "$LOG" >>"$PENDING" 2>/dev/null
     exit 1
 fi
 
+plog "$MODE: sent OK"; cat "$LOG" >>"$PENDING" 2>/dev/null
 echo
 echo " Sent. LISTEN: a double beep = done (then the iPod restarts by itself)."
 echo " A single low tone = refused, nothing changed."

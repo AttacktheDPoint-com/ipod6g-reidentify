@@ -33,10 +33,10 @@ git checkout -- bootloader/
 python3 /path/to/rockbox-patches/apply_applefirst.py .
 mkdir build-bl6g && cd build-bl6g
 ../tools/configure --target=ipod6g --type=b
-make VERSION=3f9b8fcA1-applefirst
+make VERSION=3f9b8fcA2-applefirst
 ```
 
-The shipped file: sha256 `52dab1506cc06df53942ee42a5d10f1469748b0da97f294fd612284bfe3cc55a`.
+The shipped file: sha256 `67c8e2cbce3587f1bd05aa4497e2680566233204c9418d4a618e71d0b5b77b91`.
 
 ## mks5lboot-202 (`vendor/mks5lboot-202/mks5lboot.exe`)
 

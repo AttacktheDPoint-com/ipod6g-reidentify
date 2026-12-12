@@ -42,6 +42,14 @@ GOOD TO KNOW
   - Do NOT update the Apple firmware to 2.0.4 in iTunes. Stay on 2.0.2.
   - Keep the folder "ORIGINAL SYSCFG - DO NOT DELETE" on the iPod (and a copy elsewhere).
 
+LOGS (in the logs folder next to this README, on the iPod)
+  pc.log   : every run of this tool: when, which computer, your choice, and mks5lboot's output.
+             The iPod's drive is gone during DFU, so a run's result is added at the NEXT run
+             started from the iPod (until then it waits on the computer).
+  boot.log : written by the Apple-first bootloader (choice 2) each time it starts Rockbox: time,
+             buttons and hold switch it saw, and why it chose Rockbox, plus any loading error.
+             Normal Apple starts are not logged (that would slow every boot).
+
 WHAT'S IN HERE
   bin/mks5lboot.exe, mks5lboot-macos, mks5lboot-linux-x86_64, mks5lboot-linux-arm64
       Rockbox's mks5lboot (commit 3f9b8fc) with its dual-boot installer rebuilt so it accepts

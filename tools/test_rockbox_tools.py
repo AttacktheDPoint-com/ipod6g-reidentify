@@ -161,6 +161,17 @@ class KitTests(unittest.TestCase):
             kit.copy_kit(drive, kit=src, log=lambda _: None)
             self.assertEqual((dest / "mine.txt").read_bytes(), b"keep")
 
+    def test_sha256sums_match(self):
+        import hashlib
+        sums = {}
+        for line in (self.K / "bin" / "SHA256SUMS.txt").read_text().splitlines():
+            h, name = line.split(None, 1)
+            sums[name] = h
+        for name, h in sums.items():
+            f = self.K / ("bootloaders" if name.endswith(".ipod") else "bin") / name
+            self.assertEqual(hashlib.sha256(f.read_bytes()).hexdigest(), h, name)
+        self.assertEqual(len(sums), 6)
+
     def test_real_kit_lists_everything(self):
         names = {p.relative_to(self.K).as_posix() for p in kit.kit_files()}
         for want in ("Rockbox Tools.bat", "rockbox-tools.sh", "Rockbox Tools.command", "README.txt",
@@ -169,7 +180,8 @@ class KitTests(unittest.TestCase):
 
 
 SYNTH = ("#include \"norboot-target.h\"\n/* x SYSCFG_TAG_HWVR */\n"
-         + aaf.EARLY_ANCHOR + "\n" + aaf.LATE_ANCHOR + "            launch();\n        }\n")
+         + aaf.EARLY_ANCHOR + "\n" + aaf.LATE_ANCHOR + "            launch();\n        }\n"
+         + aaf.LOG_ANCHOR + "    if (rc <= EFILE_EMPTY) {\n" + aaf.LOADERR_ANCHOR + "    }\n")
 
 
 class ApplyAppleFirstTests(unittest.TestCase):
@@ -185,8 +197,12 @@ class ApplyAppleFirstTests(unittest.TestCase):
             self.assertEqual(self.run_patch(d).returncode, 0)
             t = f.read_text()
             self.assertIn(aaf.MARK, t)
-            self.assertIn("!(btn & BUTTON_MENU) && !pmu_holdswitch_locked()", t)
+            self.assertIn("of_first_hold = pmu_holdswitch_locked();", t)
+            self.assertIn("!(btn & BUTTON_MENU) && !of_first_hold", t)
             self.assertIn("if (of_first_late) {", t)
+            self.assertIn("of_first_log_decision();\n#endif\n" + aaf.LOG_ANCHOR, t)  # boot log before loading
+            self.assertIn('"/iPod Rockbox Tools/logs/boot.log"', t)
+            self.assertIn("%s\\n\", tm.tm_year", t)  # C newline escape survived, not a raw newline
             self.assertIn(aaf.EARLY_ANCHOR, t)  # stock path kept under #else
             r = self.run_patch(d)
             self.assertNotEqual(r.returncode, 0)
