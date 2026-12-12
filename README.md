@@ -65,7 +65,7 @@ Two folders next to this README do just the bootloader part, for an iPod that is
   Run it again to change the choice. `--default apple|rockbox` skips the question.
 - **`Remove Rockbox\Remove Rockbox.bat`** takes the bootloader off (`mks5lboot --bl-uninst ipod6g`), so the iPod always starts Apple 2.0.2. Music, identity and `ORIGINAL SYSCFG` are untouched; `.rockbox` can be renamed out of the way (never deleted).
 
-Each folder has a short `README.txt` for people who only get that folder.
+Each folder has a short `README.txt`. The folders only work inside this repo: the `.bat` files use `tools\`, `vendor\` and `build\` next to them.
 
 ## Must-knows
 

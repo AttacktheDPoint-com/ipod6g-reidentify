@@ -39,9 +39,13 @@ class DefaultChoiceTests(unittest.TestCase):
             self.assertEqual(inst.ask_default(ask=lambda _: next(answers)), "apple")
 
     def test_each_default_has_a_bootloader_file(self):
-        for default, name in inst.DEFAULTS.items():
-            self.assertTrue(add_rockbox.BOOTLOADERS[name].is_file(), default)
-        self.assertEqual(inst.DEFAULTS["rockbox"], "official")
+        for default, path in inst.DEFAULTS.items():
+            self.assertTrue(path.is_file(), default)
+        self.assertEqual(inst.DEFAULTS["rockbox"], add_rockbox.BOOTLOADERS["official"])
+
+    def test_guide_cannot_pick_apple_first(self):
+        """The guide's final stage waits for Rockbox after the install; Apple-first never shows it."""
+        self.assertNotIn(inst.DEFAULTS["apple"], add_rockbox.BOOTLOADERS.values())
 
 
 class PutBackOriginalTests(unittest.TestCase):
@@ -62,6 +66,16 @@ class PutBackOriginalTests(unittest.TestCase):
                     mock.patch.object(add_rockbox, "write_original") as w:
                 inst.put_back_original(Path(d))
             f.assert_not_called()
+            w.assert_not_called()
+
+
+    def test_q_at_serial_skips_folder_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(inst.g, "backed_up_serials", return_value=["8K7466KPYMV"]), \
+                    mock.patch.object(inst.g, "say"), \
+                    mock.patch.object(inst.g, "find_serial", side_effect=SystemExit("stopped")), \
+                    mock.patch.object(add_rockbox, "write_original") as w:
+                inst.put_back_original(Path(d))  # must not raise
             w.assert_not_called()
 
 

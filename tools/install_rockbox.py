@@ -56,10 +56,20 @@ def put_back_original(drive: Path, serial_hint: str = None):
         g.say(f"No original-identity backup on this PC, so '{add_rockbox.ORIG_DIR}' is not written. "
               "Rockbox still installs.")
         return
-    add_rockbox.write_original(drive, g.find_serial(serial_hint))
+    g.say("If you don't know this iPod's serial, type q at the question: only this folder is skipped, "
+          "Rockbox still installs.")
+    try:
+        serial = g.find_serial(serial_hint)
+    except SystemExit:  # 'q' at the serial question
+        g.say(f"Skipped '{add_rockbox.ORIG_DIR}'. Rockbox still installs.")
+        return
+    add_rockbox.write_original(drive, serial)
 
 
-DEFAULTS = {"rockbox": "official", "apple": "apple-first"}  # --default -> add_rockbox.BOOTLOADERS key
+# --default -> bootloader image. Apple-first is kept out of add_rockbox.BOOTLOADERS on purpose: the guide's
+# final stage expects Rockbox to start after the install, which an Apple-first bootloader never does.
+DEFAULTS = {"rockbox": add_rockbox.BOOTLOADERS["official"],
+            "apple": add_rockbox.PROJ / "build" / "bootloader-ipod6g-applefirst.ipod"}
 
 
 def ask_default(ask=input) -> str:
@@ -87,8 +97,7 @@ def main():
     a = ap.parse_args()
     g.say(f"Install Rockbox bootloader. Log: {g.LOG}")
     default = a.default or ask_default()
-    name = DEFAULTS[default]
-    bl = add_rockbox.BOOTLOADERS[name]
+    bl = DEFAULTS[default]
     for f in (add_rockbox.MKS5L, bl):
         if not f.exists():
             sys.exit(f"missing {f}")
