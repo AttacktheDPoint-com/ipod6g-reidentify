@@ -63,6 +63,10 @@ A self-contained folder that works on **Windows, macOS (12+) and Linux (x86-64, 
 2. **Install, Apple first** (Rockbox bootloader built from commit `3f9b8fc`, the same source as the syscfgtool bootloader, with the choice inverted by `rockbox-patches/apply_applefirst.py`): hold MENU at power-on, or set hold, for Rockbox. Apple starts before the disk spins up. On an iPod that is *not* re-identified, with a disk over 128 GiB, a normal power-on stops at "OF does not support LBA48" (BUILDING.md).
 3. **Remove** (`mks5lboot --bl-uninst ipod6g`): the iPod always starts Apple 2.0.2. Music, identity and `ORIGINAL SYSCFG` are untouched.
 
+**Hardware-tested (Windows, 2026-12-12/13, a re-identified 6G on 2.0.2, run from the iPod):** install Rockbox-first, remove (`--bl-uninst` on 2.0.2), install Apple-first (no button → Apple, MENU → Rockbox, hold → Rockbox, SELECT+PLAY → disk mode, with `boot.log` lines for both Rockbox starts), and switching back to Rockbox-first by re-running without removing. The macOS and Linux scripts and binaries are built and checked (identical DFU images; Linux script run in WSL up to the DFU wait), but not yet run against an iPod.
+
+Logs: `iPod Rockbox Tools/logs/pc.log` (every run; a run's result is added at the next run from the iPod, because the drive is gone during DFU) and `logs/boot.log` (the Apple-first bootloader, each Rockbox start: time, buttons, hold switch, reason).
+
 An iTunes restore erases the iPod's disk, the kit included. Use the repo's copy after a restore. The mks5lboot builds for macOS and Linux come from CI (`.github/workflows/mks5lboot.yml`), and each one makes DFU images byte-identical to the Windows exe's.
 
 `tools\install_rockbox.py` is the full Windows setup: Rockbox 4.0 files, `ORIGINAL SYSCFG`, the kit, then the bootloader (asks Rockbox or Apple first). `tools\remove_rockbox.py` is the Windows remover with a USB check.
