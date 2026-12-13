@@ -23,7 +23,7 @@ THE CHOICES
   2 = Install Rockbox, Apple firmware starts by default.
       Hold MENU while switching on, or set the hold switch, to start Rockbox.
       For re-identified iPods (firmware 2.0.2). On an iPod that is NOT re-identified and has a
-      disk over 128 GB, a normal power-on stops at "OF does not support LBA48"; use choice 1 there.
+      disk over 128 GiB, a normal power-on stops at "OF does not support LBA48"; use choice 1 there.
   3 = Remove Rockbox. The iPod always starts the Apple firmware.
   Run it again any time to change your choice.
 
@@ -43,12 +43,14 @@ GOOD TO KNOW
   - Keep the folder "ORIGINAL SYSCFG - DO NOT DELETE" on the iPod (and a copy elsewhere).
 
 LOGS (in the logs folder next to this README, on the iPod)
-  pc.log   : every run of this tool: when, which computer, your choice, and mks5lboot's output.
+  pc.log   : every run of this tool that gets past the menu: when, which computer, your choice, and mks5lboot's output.
              The iPod's drive is gone during DFU, so a run's result is added at the NEXT run
              started from the iPod (until then it waits on the computer).
   boot.log : written by the Apple-first bootloader (choice 2) each time it starts Rockbox: time,
              buttons and hold switch it saw, and why it chose Rockbox, plus any loading error.
              Normal Apple starts are not logged (that would slow every boot).
+             If Rockbox starts show *PANIC* (a disk write error while logging): switch on with no
+             button to start Apple, put the iPod in disk mode and delete logs\boot.log.
 
 WHAT'S IN HERE
   bin/mks5lboot.exe, mks5lboot-macos, mks5lboot-linux-x86_64, mks5lboot-linux-arm64
@@ -56,4 +58,4 @@ WHAT'S IN HERE
       firmware 2.0.2. Every build makes byte-identical DFU images.
   bootloaders/rockbox-first.ipod   official Rockbox iPod 6G bootloader
   bootloaders/apple-first.ipod     Rockbox 3f9b8fc bootloader with the start-up choice inverted
-  See COPYING.txt for licence and source.
+  SHA256SUMS.txt: checksums (sha256sum -c SHA256SUMS.txt, run in this folder). COPYING.txt: licence and source.

@@ -164,12 +164,11 @@ class KitTests(unittest.TestCase):
     def test_sha256sums_match(self):
         import hashlib
         sums = {}
-        for line in (self.K / "bin" / "SHA256SUMS.txt").read_text().splitlines():
+        for line in (self.K / "SHA256SUMS.txt").read_text().splitlines():
             h, name = line.split(None, 1)
             sums[name] = h
-        for name, h in sums.items():
-            f = self.K / ("bootloaders" if name.endswith(".ipod") else "bin") / name
-            self.assertEqual(hashlib.sha256(f.read_bytes()).hexdigest(), h, name)
+        for name, h in sums.items():  # paths relative to the kit root (sha256sum -c works there)
+            self.assertEqual(hashlib.sha256((self.K / name).read_bytes()).hexdigest(), h, name)
         self.assertEqual(len(sums), 6)
 
     def test_real_kit_lists_everything(self):

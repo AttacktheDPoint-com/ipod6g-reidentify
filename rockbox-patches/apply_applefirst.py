@@ -36,7 +36,9 @@ static long of_first_hwvr = -1;                    /* HwVr word if read, else -1
 
 #include "rtc.h"
 #define OF_FIRST_LOG_MAX (64 * 1024)
-/* Append one line to the boot log (needs a mounted disk). Never fails the boot. */
+/* Append one line to the boot log (needs a mounted disk). A missing folder is skipped, but like any
+ * Rockbox file write, a disk write error or a damaged FAT panics (screen shows *PANIC*); Rockbox itself
+ * would hit the same disk moments later. Recovery: start Apple (no button) and delete logs/boot.log. */
 static void of_first_log(const char *msg)
 {
     static const char * const paths[] = { "/iPod Rockbox Tools/logs/boot.log", "/.rockbox/boot.log" };
