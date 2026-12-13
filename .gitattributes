@@ -2,3 +2,4 @@
 *.sh text eol=lf
 *.command text eol=lf
 *.bat text eol=crlf
+SHA256SUMS.txt text eol=lf
